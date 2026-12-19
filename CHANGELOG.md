@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The menu bar refreshes in about half a second instead of 8**, and in 65
+  MB of memory instead of 800, on a real history of 151,000 calls. It keeps
+  the total of every call that can no longer change and adds only the rest;
+  anything that could change an old call, and each new day, still counts
+  everything. Every figure, note and ledger row was the same on that history.
 - **GPT-5.6 Sol is back at $5 in and $30 out per million tokens from 1
   December 2026**, when OpenAI's promotional price ended. Calls since then
   were priced at $4 and $20.

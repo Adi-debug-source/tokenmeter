@@ -207,8 +207,8 @@ class TestOnlineLookup(Base):
         self.assertEqual(entry["checked"], dt.date.today().isoformat())
         self.assertNotIn("tried", entry)
 
-    # In the HTML tables of the markdown copy, since the page moved to
-    # aistudio.google.com (2 November 2026); it was HTML before.
+    # In the HTML tables the markdown copy of the page has held since
+    # December 2026; they were Markdoc before.
     GOOGLE_PAGE = (
         '## Gemini 9 Flash {#gemini-9-flash}\n'
         '*[`gemini-9-flash`](/docs/models/gemini-9-flash)*\n'

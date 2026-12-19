@@ -31,6 +31,9 @@ import base64
 import datetime as dt
 import functools
 import html
+import glob
+import hashlib
+import io
 import json
 import math
 import os
@@ -1305,29 +1308,32 @@ def read_ledger(path: str = "") -> dict:
     transcripts, which is exactly what it did before the ledger existed; it
     loses history, not correctness.
     """
-    path = path or ledger_path()
     out = {}
     try:
-        fh = open(path, "r", encoding="utf-8", errors="ignore")
+        with open(path or ledger_path(), "r", encoding="utf-8", errors="ignore") as fh:
+            ledger_rows(fh, out)
     except OSError:
-        return out
-    with fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue  # one bad line must not cost the whole history
-            if not (isinstance(row, dict) and isinstance(row.get("i"), str) and row["i"]
-                    and all(_ledger_count(row.get(k, 0)) for k in LEDGER_COUNTS)):
-                continue
-            mid = row["i"]
-            prev = out.get(mid)
-            if prev is None or row_size(row) > row_size(prev):
-                out[mid] = row
+        pass
     return out
+
+
+def ledger_rows(lines, known: dict) -> None:
+    """Add a ledger's lines to known, {call id: row}, largest copy winning."""
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue  # one bad line must not cost the whole history
+        if not (isinstance(row, dict) and isinstance(row.get("i"), str) and row["i"]
+                and all(_ledger_count(row.get(k, 0)) for k in LEDGER_COUNTS)):
+            continue
+        mid = row["i"]
+        prev = known.get(mid)
+        if prev is None or row_size(row) > row_size(prev):
+            known[mid] = row
 
 
 def append_ledger(rows: list, path: str = "") -> int:
@@ -1500,7 +1506,12 @@ def iter_events(paths, since=None, ledger=True, until=None, online=None):
         # The startup check: every model seen gets a price before anything is
         # priced. Instant when the tables already cover everything.
         resolve_prices((ev["provider"], ev["model"]) for ev in best.values())
+    yield from priced(best, since, until)
 
+
+def priced(best: dict, since=None, until=None):
+    """The calls of a merged set that the run's filters and window keep,
+    each with its cost: the second half of iter_events()."""
     for ev in best.values():
         if not kept(ev):
             continue
@@ -1551,12 +1562,16 @@ def scan_transcripts(paths) -> dict:
     reset_adapters()
     best = {}
     for path in paths:
-        found = read_records(adapter_for(path), path)
-        end = max((ev["when"] for _, ev in found if ev["when"] is not None), default=None)
-        for key, ev in found:
-            ev["_end"] = end
-            merge(best, key, ev)
+        fold(best, read_records(adapter_for(path), path))
     return best
+
+
+def fold(best: dict, found: list) -> None:
+    """One file's records merged into the running set."""
+    end = max((ev["when"] for _, ev in found if ev["when"] is not None), default=None)
+    for key, ev in found:
+        ev["_end"] = end
+        merge(best, key, ev)
 
 
 # The names every event carries, which reach the terminal, the ledger and,
@@ -1691,6 +1706,7 @@ def _scan_db():
         db.execute("CREATE TABLE IF NOT EXISTS calls (path TEXT, reader TEXT, stamp TEXT, "
                    "calls BLOB, PRIMARY KEY (path, reader))")
         db.execute("CREATE TABLE IF NOT EXISTS readers (reader TEXT PRIMARY KEY, used TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS settled (reader TEXT PRIMARY KEY, state BLOB, keys BLOB)")
         used = dict(db.execute("SELECT reader, used FROM readers"))
         today = dt.date.today()
         if used.get(SCAN_READER) != today.isoformat():
@@ -1698,6 +1714,7 @@ def _scan_db():
             oldest = (today - dt.timedelta(days=SCAN_KEEP_DAYS)).isoformat()
             db.execute("DELETE FROM readers WHERE reader != ? AND used < ?", (SCAN_READER, oldest))
             db.execute("DELETE FROM calls WHERE reader NOT IN (SELECT reader FROM readers)")
+            db.execute("DELETE FROM settled WHERE reader NOT IN (SELECT reader FROM readers)")
             gone = [(p,) for (p,) in db.execute("SELECT DISTINCT path FROM calls")
                     if not os.path.isfile(p)]
             db.executemany("DELETE FROM calls WHERE path = ?", gone)
@@ -1768,14 +1785,14 @@ def reset_adapters() -> None:
             a.reset()
 
 
-def reconcile_ledger(best: dict) -> tuple:
+def reconcile_ledger(best: dict, known: dict | None = None) -> tuple:
     """Write what the transcripts know, read back what they have lost.
 
     Returns (written, restored). Both directions matter: without the write the
     ledger never learns, and without the read a swept transcript still costs
-    you its history.
+    you its history. known is the ledger's rows when they are already read.
     """
-    known = read_ledger()
+    known = read_ledger() if known is None else known
     LEDGER_STATE.update(rows=len(known), used=True)
 
     fresh, new = [], 0
@@ -2069,6 +2086,245 @@ def collect_views(paths, since=None, ledger=True, until=None, split=True):
     FETCHED_USED.clear()
     FETCHED_USED.update(whole.fetched)
     return whole, parts
+
+
+# ---------------------------------------------------------------- settled totals
+#
+# The menu bar asks for the whole history every 90 seconds, and between two
+# refreshes only the transcripts in use have changed. Merging, pricing and
+# adding up every call again was nearly all of a refresh. So a full count
+# (_recount()) also saves the tally of every call that is settled, beside
+# the scan cache, and the next refresh (_from_settled()) starts from it and
+# adds only the rest.
+#
+# A call is settled when it is not in an open file. A file is open when it
+# was written to in the last SETTLE_HOURS, when it is not a Claude Code
+# transcript (the other readers count for their notes as they read), or when
+# it shares a call with an open file, as a resumed session does. The two sets
+# therefore never hold the same call, and each can be merged alone.
+#
+# The saved tally is used only while all of it still stands: the same code,
+# price tables, looked-up prices, folders, time zone and day
+# (_settled_under()), every settled file on disk unchanged, the ledger only
+# added to, and no settled call seen again in an open file or a new ledger
+# row. Anything else is a full count. A refresh never edits what is saved.
+
+SETTLE_HOURS = 24
+# The readers and price tables this process loaded, stamped as it loaded them:
+# an edit or an install during a run must not be taken for what it priced by.
+CODE_STAMPS = [scan_stamp(p) for d in ("adapters", "pricing")
+               for p in sorted(glob.glob(os.path.join(glob.escape(HERE), d, "*.py")))]
+
+
+def _settled_under() -> list:
+    """Everything but the logs and the ledger that decides a settled tally."""
+    return [CODE_STAMPS, dt.date.today().isoformat(),
+            [os.environ.get("TZ"), os.path.realpath("/etc/localtime"), list(time.tzname), time.timezone],
+            {name: adapter_roots(name) for name in ADAPTERS}, ledger_path(),
+            json.dumps(_price_cache()["fetched"], sort_keys=True)]
+
+
+def _short(key: str) -> bytes:
+    """A call id in eight bytes. Two ids that share them cost a full count,
+    never a wrong one."""
+    return hashlib.blake2b(key.encode("utf-8", "replace"), digest_size=8).digest()
+
+
+def _digest(fh, size: int) -> tuple:
+    """(digest, last byte) of a file's next size bytes."""
+    digest, last = hashlib.blake2b(digest_size=16), b""
+    while size > 0:
+        part = fh.read(min(size, 1 << 20))
+        if not part:
+            break
+        digest.update(part)
+        size, last = size - len(part), part[-1:]
+    return digest.hexdigest(), last
+
+
+def _ledger_mark() -> list | None:
+    """[size, digest] of the ledger as it stands, or None when it cannot be
+    read or does not end with a whole line."""
+    try:
+        with open(ledger_path(), "rb") as fh:
+            size = os.fstat(fh.fileno()).st_size
+            digest, last = _digest(fh, size)
+    except OSError:
+        return None
+    return [size, digest] if last == b"\n" else None
+
+
+def _ledger_since(mark: list, known: dict) -> bool:
+    """Add the rows written since a mark to known. False when the ledger is
+    not the marked one with rows added: all of it is read to tell, which
+    takes a twentieth of a second for 40 MB."""
+    size, digest = mark
+    try:
+        with open(ledger_path(), "rb") as fh:
+            if _digest(fh, size)[0] != digest:
+                return False
+            ledger_rows(io.TextIOWrapper(fh, "utf-8", "ignore"), known)
+    except OSError:
+        return False
+    return True
+
+
+def settled_tally(paths) -> _Tally:
+    """The whole history's tally for summary(): collect()'s figures, but for
+    the last digits of a float, which depend on the order of adding up."""
+    whole = _from_settled(paths)
+    if whole is None:
+        looked_up = list(LOOKUPS)
+        whole = _recount(paths)
+        LOOKUPS[:] = LOOKUPS or looked_up
+    FETCHED_USED.clear()
+    FETCHED_USED.update(whole.fetched)
+    return whole
+
+
+def _from_settled(paths):
+    """The tally from the saved settled one and the open files, or None when
+    the saved one cannot be used."""
+    db = _scan_db()
+    if db is None:
+        return None
+    try:
+        row = db.execute("SELECT state, keys FROM settled WHERE reader = ?", (SCAN_READER,)).fetchone()
+        state = json.loads(zlib.decompress(row[0])) if row else None
+    except (sqlite3.Error, zlib.error, ValueError, TypeError):
+        return None
+    if (not isinstance(state, dict) or not isinstance(row[1], bytes)
+            or state.get("under") != json.loads(json.dumps(_settled_under()))):
+        return None
+    files, known = state["files"], state["known"]
+    if sum(p in files for p in set(paths)) != len(files) or any(scan_stamp(p) != s for p, s in files.items()):
+        return None
+    if not _ledger_since(state["ledger"], known):
+        return None
+
+    reset_adapters()
+    for path in files:
+        claude_code.reading(path)
+    LEFT_OUT.update(state["left_out"])
+    best: dict = {}
+    for path in paths:
+        if path not in files:
+            fold(best, read_records(adapter_for(path), path))
+    settled = {row[1][i:i + 8] for i in range(0, len(row[1]), 8)}
+    if not (settled.isdisjoint(map(_short, best)) and settled.isdisjoint(map(_short, known))):
+        return None
+
+    reconcile_ledger(best, known)
+    for k in ("rows", "restored"):
+        LEDGER_STATE[k] += state[k]
+    maker_names(best.values())
+    whole = _Tally()
+    whole.overall = state["overall"]
+    for name, rows in state["groups"].items():
+        whole.groups[name].update((tuple(k) if isinstance(k, list) else k, v) for k, v in rows)
+    whole.unknown = set(state["unknown"])
+    whole.fetched = {(provider, model): via for provider, model, via in state["fetched"]}
+    looked_up = resolve_prices([(ev["provider"], ev["model"]) for ev in best.values()]
+                               + list(whole.groups["provider_model"]))
+    if any(one["found"] for one in looked_up):
+        return None  # a new price can apply to a settled call
+    for ev in priced(best):
+        whole.add(ev)
+    return whole
+
+
+def _recount(paths) -> _Tally:
+    """The tally from every log and the whole ledger, the settled calls added
+    up first and saved for the next refresh."""
+    mark = _ledger_mark()
+    stamps = {p: scan_stamp(p) for p in paths}
+    reset_adapters()
+    lately = time.time() - SETTLE_HOURS * 3600
+    closed = {p for p in paths if stamps[p] and adapter_for(p) is claude_code
+              and int(stamps[p].split()[1]) / 1e9 < lately}
+    # Each closed file is merged as it is read and its records let go: kept
+    # to the end, they took half as much memory again.
+    settled: dict = {}
+    keys, kept_open, left = {}, {}, defaultdict(int)
+    for path in paths:
+        before = LEFT_OUT.get(claude_code.NAME, 0)
+        calls = read_records(adapter_for(path), path)
+        left[path] += LEFT_OUT.get(claude_code.NAME, 0) - before
+        keys[path] = {key for key, _ in calls}
+        if path in closed:
+            fold(settled, calls)
+        else:
+            kept_open[path] = calls
+    open_keys = set().union(*(keys[p] for p in kept_open))
+    while True:
+        shared = {p for p in closed if not keys[p].isdisjoint(open_keys)}
+        if not shared:
+            break
+        closed -= shared
+        open_keys.update(*(keys[p] for p in shared))
+
+    # Every call of a file found to be open after all is an open one, and no
+    # closed file holds any of them, so they come out of settled whole, and
+    # the file, read and noted once already, is read again for the rest.
+    for key in open_keys:
+        settled.pop(key, None)
+    noted = dict(LEFT_OUT)
+    rest: dict = {}
+    for path in paths:
+        if path not in closed:
+            fold(rest, kept_open[path] if path in kept_open else read_records(claude_code, path))
+    LEFT_OUT.clear()
+    LEFT_OUT.update(noted)
+    del keys, kept_open
+    ledger = read_ledger()
+    known = {mid: ledger.pop(mid) for mid in open_keys if mid in ledger}
+    rows = dict(known)
+    # A settled call the ledger lacks is written now, or on a later run if it
+    # cannot be. Until it is there the settled tally is not saved: a refresh
+    # never looks at settled calls again, and would leave it unrecorded.
+    owed = any(mid not in ledger or ev["_size"] > row_size(ledger[mid]) for mid, ev in settled.items())
+    reconcile_ledger(settled, ledger)
+    ids = set(settled).union(ledger)  # the ledger's too, for a row admitted() refused
+    del ledger
+    state = dict(LEDGER_STATE)
+    refused = LEFT_OUT.get(LEDGER_NAME, 0)
+    reconcile_ledger(rest, known)
+    for k in ("rows", "restored"):
+        LEDGER_STATE[k] += state[k]
+
+    for part in (settled, rest):
+        maker_names(part.values())
+    resolve_prices([(ev["provider"], ev["model"]) for part in (settled, rest) for ev in part.values()])
+    whole = _Tally()
+    for ev in priced(settled):
+        whole.add(ev)
+    if mark and not owed:
+        left_out_now = {claude_code.NAME: sum(left[p] for p in closed), LEDGER_NAME: refused}
+        _save_settled({
+            "under": _settled_under(), "files": {p: stamps[p] for p in closed}, "ledger": mark,
+            "known": rows, "rows": state["rows"], "restored": state["restored"],
+            "left_out": {k: n for k, n in left_out_now.items() if n},
+            "overall": whole.overall, "groups": {name: list(g.items()) for name, g in whole.groups.items()},
+            "unknown": sorted(whole.unknown), "fetched": [[*pair, via] for pair, via in whole.fetched.items()],
+        }, ids)
+    for ev in priced(rest):
+        whole.add(ev)
+    return whole
+
+
+def _save_settled(state: dict, ids: set) -> None:
+    """Save a settled tally and its call ids, in one statement so the two are
+    never out of step. One that cannot be saved costs the next refresh a
+    full count."""
+    db = _scan_db()
+    if db is None:
+        return
+    try:
+        db.execute("REPLACE INTO settled VALUES (?, ?, ?)",
+                   (SCAN_READER, zlib.compress(json.dumps(state, separators=(",", ":")).encode("utf-8"), 1),
+                    b"".join(map(_short, ids))))
+    except (sqlite3.Error, ValueError, TypeError):
+        pass
 
 
 # How many sessions --sessions lists, in the terminal and in --json.
@@ -3411,7 +3667,10 @@ def summary(ledger: bool = True) -> dict:
     first run, the notes start with where it looked (first_run_note()).
     """
     paths = transcripts()
-    overall, groups, _meta, unknown = collect(paths, ledger=ledger)
+    if ledger and not (_ONLY or _IMPORTS or CURRENT_RATES):
+        overall, groups, _meta, unknown = settled_tally(paths).result()
+    else:
+        overall, groups, _meta, unknown = collect(paths, ledger=ledger)
     # Asked once: it was asked three times, a fetch each when the network was down.
     rates, rate_when, rate_live = fx_rates()
 
