@@ -44,8 +44,9 @@ done
 
 statusline_edit() {  # $1 = set | set-force | remove
     python3 - "$SETTINGS" "$1" "python3 $TARGET/statusline.py" <<'PY'
-import json, os, sys
+import json, os, shutil, sys
 path, mode, command = sys.argv[1:4]
+path = os.path.realpath(path)  # a settings.json linked from elsewhere stays a link
 try:
     with open(path) as f:
         cfg = json.load(f)
@@ -74,9 +75,13 @@ else:
     cfg["statusLine"] = ours
     print("  status line added to settings.json")
 os.makedirs(os.path.dirname(path), exist_ok=True)
-with open(path, "w") as f:
+# Written beside it and swapped in, so a write cut short leaves the old file.
+with open(path + ".new", "w") as f:
     json.dump(cfg, f, indent=2)
     f.write("\n")
+if os.path.exists(path):
+    shutil.copymode(path, path + ".new")
+os.replace(path + ".new", path)
 PY
 }
 

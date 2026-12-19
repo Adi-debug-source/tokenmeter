@@ -7,6 +7,10 @@
   the total of every call that can no longer change and adds only the rest;
   anything that could change an old call, and each new day, still counts
   everything. Every figure, note and ledger row was the same on that history.
+- The menu bar no longer freezes when the engine gets stuck or prints a great
+  many warnings: it stops waiting after ten minutes and tries again.
+- The installer writes Claude Code's `settings.json` beside the old one and
+  swaps it in, so an install cut short cannot leave it damaged.
 - **GPT-5.6 Sol is back at $5 in and $30 out per million tokens from 1
   December 2026**, when OpenAI's promotional price ended. Calls since then
   were priced at $4 and $20.

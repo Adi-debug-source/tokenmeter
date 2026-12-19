@@ -857,6 +857,18 @@ class TestMenuBarNotes(Base):
         self.assertEqual(menu.count("snap.notes"), 2)
 
 
+class TestMenuBarEngine(Base):
+    def test_an_engine_that_hangs_or_floods_cannot_freeze_the_figure(self):
+        """The menu bar waited for the engine with no limit and gave its
+        errors a pipe nobody read, so an engine that never answered, or wrote
+        over 64 KB of warnings, froze the figure until the app was started
+        again. No Python test can run the app, so this reads its source."""
+        swift = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "costbar", "main.swift"), encoding="utf-8")
+        load = swift[swift.index("func loadSnapshot()"):swift.index("enum MenuRows")]
+        self.assertIn("task.standardError = FileHandle.nullDevice", load)
+        self.assertLess(load.index("deadline: .now() + engineLimit, execute: stop"), load.index("readDataToEndOfFile"))
+
+
 class TestMenuBarTokens(Base):
     """The menu bar can give each window's total tokens beside its cost, in
     its title and on every window row of its menu, from one Show tokens
@@ -978,6 +990,47 @@ class TestLoginItem(Base):
                        encoding="utf-8")
         self.assertRegex(script, r'(?m)^mkdir -p .*"%s"' % re.escape(folder))
         self.assertLess(script.index("mkdir -p"), script.index("launchctl bootstrap"))
+
+
+class TestInstallerSettings(Base):
+    """install.sh is never run by the tests. The Python it edits Claude
+    Code's settings.json with is cut out of it and run on one made here."""
+
+    def edit_settings(self, path, before=""):
+        script = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "install.sh"), encoding="utf-8")
+        start = script.index("<<'PY'\n") + len("<<'PY'\n")
+        code = os.path.join(self.tmp, "edit.py")
+        with open(code, "w") as f:
+            f.write(script[start:script.index("\nPY\n", start)] + "\n")
+        return subprocess.run(["/bin/sh", "-c", before + 'exec "$@"', "sh", sys.executable, "-B", code, path,
+                               "set", "python3 statusline.py"], capture_output=True, text=True, timeout=60)
+
+    def test_a_write_cut_short_leaves_the_settings_as_they_were(self):
+        """install.sh opened settings.json for writing and then wrote it, so
+        a full disk or a crash between the two left Claude Code with an empty
+        or half-written file. Here no file can be written to at all."""
+        path = os.path.join(self.tmp, "settings.json")
+        with open(path, "w") as f:
+            f.write('{"model": "opus"}\n')
+        done = self.edit_settings(path, before="ulimit -f 0; ")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(slurp(path), '{"model": "opus"}\n')
+
+    def test_a_linked_settings_file_stays_linked_and_keeps_its_mode(self):
+        """Swapping a new file in would replace the link a dotfiles folder
+        uses, and open a private file to every account."""
+        real, link = os.path.join(self.tmp, "real.json"), os.path.join(self.tmp, "settings.json")
+        with open(real, "w") as f:
+            f.write('{"model": "opus"}\n')
+        os.chmod(real, 0o600)
+        os.symlink(real, link)
+        done = self.edit_settings(link)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(os.stat(real).st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(slurp(real)), {"model": "opus", "statusLine": {
+            "type": "command", "command": "python3 statusline.py", "padding": 0}})
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.endswith(".new")], [])
 
 
 class TestInstallerSystemPython(Base):

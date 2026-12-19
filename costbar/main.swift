@@ -9,10 +9,14 @@ import AppKit
 import Foundation
 
 let engine = ("~/.claude/tools/tokenmeter/tokenmeter.py" as NSString).expandingTildeInPath
-// Each refresh runs the engine, about 4 seconds of one core on a large
-// history (measured 21 November 2026), so 90 seconds rather than 60 costs a
-// third less; Refresh Now gives a fresh figure at once.
+// Each refresh runs the engine, about half a second on a large history and 9
+// when it counts everything (measured 19 December 2026); Refresh Now gives a
+// fresh figure at once.
 let refreshSeconds: TimeInterval = 90
+// An engine that never answers is stopped after this long; the figure stayed
+// as it was until the app was started again. The first count of a history of
+// several gigabytes takes about a minute.
+let engineLimit: TimeInterval = 600
 
 // Which currencies exist, in what order and what they look like is
 // tokenmeter.py's business, not this file's. These are only what shows before
@@ -136,15 +140,24 @@ func loadSnapshot() -> Snapshot {
     task.arguments = [engine, "--summary-json"]
     let pipe = Pipe()
     task.standardOutput = pipe
-    task.standardError = Pipe()
+    // Not a Pipe, which nobody reads: one left unread holds the engine up for
+    // good once it has written 64 KB of warnings.
+    task.standardError = FileHandle.nullDevice
 
     do { try task.run() } catch {
         snap.failed = "could not run python3"
         return snap
     }
+    let stop = DispatchWorkItem { task.terminate() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + engineLimit, execute: stop)
     let out = pipe.fileHandleForReading.readDataToEndOfFile()
     task.waitUntilExit()
+    stop.cancel()
 
+    if task.terminationReason == .uncaughtSignal {
+        snap.failed = "the engine was stopped before it answered"
+        return snap
+    }
     guard let root = (try? JSONSerialization.jsonObject(with: out)) as? [String: Any] else {
         snap.failed = "no readable output"
         return snap
