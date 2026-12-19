@@ -7,6 +7,10 @@
   the total of every call that can no longer change and adds only the rest;
   anything that could change an old call, and each new day, still counts
   everything. Every figure, note and ledger row was the same on that history.
+- **Is my plan worth it?** Type what you pay a month in the menu bar's
+  Preferences and the menu shows this month's use at API rates beside it, and
+  how many times over it is. `--plan 30`, or `--plan '25 GBP'`, adds the same
+  to the report and to `--json`.
 - The menu's warning about a price page appears only when the page differs for
   a model in your history. A provider listing a model you have never called
   no longer shows '1 Note Needs Attention'; the note is still under the

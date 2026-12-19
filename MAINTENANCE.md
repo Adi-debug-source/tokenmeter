@@ -679,7 +679,7 @@ the new binary with `OS_REASON_CODESIGNING`.
 ## The menu
 
 Short on purpose, the same pattern as Bytemeter's: four period rows, one
-line on caching, a warning row only when a note needs attention, Where Today
+line on caching, one on your plan when its price is set, a warning row only when a note needs attention, Where Today
 Went, then Open Dashboard, Refresh Now, Preferences and Quit. Everything
 else is on the dashboard. The rows are copied from Bytemeter's
 `Sources/Bytemeter/MenuRows.swift` into `costbar/main.swift` (`MenuRows`,
@@ -703,6 +703,11 @@ else is on the dashboard. The rows are copied from Bytemeter's
   is headed 'By model, all time'. Break Down By, below it, switches the
   breakdown to harness or provider when either is mixed, saved under
   `breakdown`.
+- **The plan row** is there only when Preferences holds a price: 'This month
+  $310.22 on a $30.00 plan, 10.3x'. The price is saved with the currency it
+  was typed in ('25 GBP', under `plan`) and goes to the engine as `--plan`,
+  which does the sum (`plan_value()`): this calendar month's calls, at the
+  month's full price. Never use a real price in a test or a picture.
 - **The warning row** counts the notes whose `attention` the engine sets
   ('1 Note Needs Attention') and holds every note in its submenu. With
   nothing to act on there is no row; the dashboard's footer prints every
@@ -710,10 +715,10 @@ else is on the dashboard. The rows are copied from Bytemeter's
 - **Preferences is a window, not a submenu**, because a menu item with a
   submenu cannot take Command-comma, and the app has only one: a second
   opening brings it forward. It is modelled on Bytemeter's
-  `PreferencesWindow.swift` and holds Currency, with the rates line, and Show
-  Tokens. Escape and Command-W close it, since the app has no menu bar of
-  its own to carry Close. Both settings are saved under the keys they always
-  had, `currency` and `showTokens`, and a change calls `render()`, which
+  `PreferencesWindow.swift` and holds Currency, with the rates line, Monthly
+  Plan and Show Tokens. Escape and Command-W close it, since the app has no menu bar of
+  its own to carry Close. Currency and Show Tokens are saved under the keys they
+  always had, `currency` and `showTokens`, and a change calls `render()`, which
   redraws the menu bar's figure and rebuilds the menu at once.
 
 ## The app icon

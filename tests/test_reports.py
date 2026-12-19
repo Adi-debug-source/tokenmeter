@@ -857,6 +857,82 @@ class TestMenuBarNotes(Base):
         self.assertEqual(menu.count("snap.notes"), 2)
 
 
+class TestPlanValue(Base):
+    """--plan sets this calendar month's use at API rates against what the
+    user pays a month. The price below is invented."""
+
+    def history(self):
+        """(a call this month, one the month before), each a dollar amount."""
+        now = dt.datetime.now().astimezone()
+        before = noon((now.date().replace(day=1) - dt.timedelta(days=1)).isoformat())
+        self.write("a.jsonl", record("msg_now", ts=now.isoformat(), out=1_000_000),
+                   record("msg_before", ts=before.isoformat(), out=3_000_000), record("msg_undated", ts="", out=5000))
+        return tm.price_record("claude-opus-5", usage(out=1_000_000), when=now)["output"]
+
+    def test_only_this_months_calls_count_towards_it(self):
+        """Last month's use belongs to last month's payment, and an undated
+        call to neither, so the multiple is this month's alone. Every face
+        gets it from the one function, and none without a plan."""
+        used = self.history()
+        for argv in (["--json"], ["--summary-json"]):
+            with self.subTest(argv=argv):
+                got = json.loads(cli(*argv, "--plan", "5"))["plan"]
+                self.assertEqual(set(got), {"paid", "used", "multiple"})
+                self.assertAlmostEqual(got["used"], used, places=9)
+                self.assertAlmostEqual(got["paid"], 5, places=9)
+                self.assertAlmostEqual(got["multiple"], used / 5, places=9)
+        text = cli("--plan", "5")
+        self.assertRegex(text, r"this month so far +" + re.escape(tm.money(used)))
+        self.assertRegex(text, r"you pay +\$5\.00 +%.1fx its price in use" % (used / 5))
+        self.assertNotIn("your plan", cli())
+        self.assertNotIn("plan", json.loads(cli("--json")))
+        self.assertIsNone(json.loads(cli("--summary-json"))["plan"])
+
+    def test_the_price_is_in_the_reports_currency_or_its_own(self):
+        """25 pounds read as 25 dollars would make every multiple a third
+        too high."""
+        self.history()
+        pounds = 25 / tm.FALLBACK_RATES["GBP"]
+        for argv, paid in ((["--plan", "25 GBP"], pounds), (["--plan", "25gbp"], pounds),
+                           (["--plan", "25", "--currency", "GBP"], pounds),
+                           (["--plan", "25 USD", "--currency", "GBP"], 25.0)):
+            with self.subTest(argv=argv):
+                self.assertAlmostEqual(json.loads(cli("--json", *argv))["plan"]["paid"], paid, places=9)
+        self.assertRegex(cli("--plan", "25", "--currency", "GBP"), r"you pay +£25\.00 ")
+
+    def test_what_it_cannot_compare_it_refuses(self):
+        """A window or a filter would set part of the month's use against the
+        whole price, and an amount that cannot be read must not pass for no
+        plan."""
+        self.history()
+        for flag in (["--since", "7d"], ["--period", "lastmonth"], ["--project", "x"], ["--adapter", "claude-code"]):
+            with self.subTest(flag=flag), self.assertRaisesRegex(SystemExit, "run it without " + flag[0]):
+                cli("--plan", "5", *flag)
+        for amount in ("0", "-5", "five", "5 XXX", "1e3", "nan", "5 5"):
+            with self.subTest(amount=amount), self.assertRaisesRegex(SystemExit, "what you pay a month"):
+                cli(f"--plan={amount}")
+
+    def test_the_menu_shows_the_engines_figures_for_a_saved_plan(self):
+        """No Python test can run the app, so this reads its source: the
+        price goes to the engine, and one the engine refuses, as an older
+        engine refuses any, is dropped rather than leave the menu with no
+        figures; and the menu works nothing out itself."""
+        swift = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "costbar", "main.swift"), encoding="utf-8")
+        self.assertIn('[engine, "--summary-json"] + (plan.isEmpty ? [] : ["--plan", plan])', swift)
+        self.assertIn('if !plan.isEmpty { return loadSnapshot(plan: "") }', swift)
+        wanted = re.search(r'let wanted = #"(.+?)"#', swift).group(1)
+        self.history()
+        for price in ("30 USD", "25.50 GBP", "999999.99 JPY"):
+            with self.subTest(price=price):
+                self.assertTrue(re.search(wanted, price))
+                self.assertTrue(json.loads(cli("--summary-json", "--plan", price))["plan"])
+        for price in ("30", "x USD", "-1 USD", "30 usd", "1,000 USD"):
+            self.assertFalse(re.search(wanted, price), price)
+        menu = swift[swift.index("func buildMenu()"):swift.index("func whereMenu()")]
+        self.assertIn('"This month \\(money(p.used)) on a \\(money(p.paid)) plan, "', menu)
+        self.assertIn('String(format: "%.1fx", p.multiple)', menu)
+
+
 class TestMenuBarEngine(Base):
     def test_an_engine_that_hangs_or_floods_cannot_freeze_the_figure(self):
         """The menu bar waited for the engine with no limit and gave its
@@ -864,7 +940,7 @@ class TestMenuBarEngine(Base):
         over 64 KB of warnings, froze the figure until the app was started
         again. No Python test can run the app, so this reads its source."""
         swift = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "costbar", "main.swift"), encoding="utf-8")
-        load = swift[swift.index("func loadSnapshot()"):swift.index("enum MenuRows")]
+        load = swift[swift.index("func loadSnapshot("):swift.index("enum MenuRows")]
         self.assertIn("task.standardError = FileHandle.nullDevice", load)
         self.assertLess(load.index("deadline: .now() + engineLimit, execute: stop"), load.index("readDataToEndOfFile"))
 

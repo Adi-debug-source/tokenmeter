@@ -2769,6 +2769,30 @@ def caching_dearer(no_cache: float, total: float) -> bool:
     return total - no_cache > 1e-9 * max(total, no_cache)
 
 
+def plan_price(args) -> float:
+    """--plan in dollars, 0 when it was not given. Without a code of its own
+    the amount is in the report's currency."""
+    if not args.plan:
+        return 0.0
+    got = re.fullmatch(r"(\d{1,9}(?:\.\d+)?) ?([A-Za-z]{3})?", args.plan.strip())
+    code = ((got and got.group(2)) or args.currency or DEFAULT_CURRENCY).upper()
+    if not got or not float(got.group(1)) or code not in CURRENCIES:
+        sys.exit(f"--plan takes what you pay a month, such as 30 or '25 GBP', not {args.plan!r}")
+    rate = 1.0 if code == "USD" else fx_rates()[0].get(code, FALLBACK_RATES[code])
+    return float(got.group(1)) / rate
+
+
+def plan_value(groups, paid: float) -> dict | None:
+    """What a plan paid for by the month has been worth so far this calendar
+    month: paid, used (the month's calls at API rates) and multiple, used over
+    paid. None without a plan."""
+    if not paid:
+        return None
+    month = dt.date.today().strftime("%Y-%m-")
+    used = sum(row["total"] for day, row in groups["day"].items() if day.startswith(month))
+    return {"paid": paid, "used": used, "multiple": used / paid}
+
+
 def plural(n: int, word: str) -> str:
     """'1 call', '2 calls'."""
     return f"{n:,} {word}{'' if n == 1 else 's'}"
@@ -2890,7 +2914,7 @@ def kept_line(split: dict) -> str:
     return line
 
 
-def print_report(overall, groups, meta, unknown, by, label, sessions=False, covered=""):
+def print_report(overall, groups, meta, unknown, by, label, sessions=False, covered="", plan=0.0):
     print()
     print(f"  {BOLD}{CYAN}Tokenmeter{RESET}  {DIM}at API rates · {label}{RESET}")
     print(f"  {DIM}{'-' * 64}{RESET}")
@@ -2955,6 +2979,13 @@ def print_report(overall, groups, meta, unknown, by, label, sessions=False, cove
             print(f"  {DIM}  {caching['hit_pct']:.1f}% of prompt tokens came from cache "
                   f"at {unit_money(caching['cache_read_per_million'])} per million, "
                   f"against full input rates{RESET}")
+
+    worth = plan_value(groups, plan)
+    if worth:
+        print()
+        print(f"  {BOLD}what your plan is worth{RESET}")
+        print(f"    {'this month so far':<24}{money(worth['used']):>12}   {DIM}the same use at API rates{RESET}")
+        print(f"    {'you pay':<24}{money(worth['paid']):>12}   {DIM}{worth['multiple']:.1f}x its price in use{RESET}")
 
     if by == "source":
         # Harnesses compared, when asked for: what mixing tools needs, cost per
@@ -3660,7 +3691,7 @@ def rebuild_ledger(paths) -> None:
     print()
 
 
-def summary(ledger: bool = True) -> dict:
+def summary(ledger: bool = True, plan: float = 0.0) -> dict:
     """Everything the menu bar needs, from a single pass over the logs.
 
     Always today, the last 7 and 30 days and all time, in dollars with the
@@ -3748,6 +3779,7 @@ def summary(ledger: bool = True) -> dict:
                       for p in models_by_provider(groups, unknown)],
         "unverified_share": unverified_share,
         "generated": dt.datetime.now().isoformat(timespec="seconds"),
+        "plan": plan_value(groups, plan),
     }
 
 
@@ -4477,6 +4509,9 @@ def build_parser() -> argparse.ArgumentParser:
                              f"{BY_CHOICES[-1]}; source is the harness, and a week runs "
                              "Monday to Sunday")
     report.add_argument("--sessions", action="store_true", help="list the dearest sessions")
+    report.add_argument("--plan", default="", metavar="AMOUNT",
+                        help="what you pay a month for your plan, such as 30 or '25 GBP': adds "
+                             "this month's use at API rates beside it")
     report.add_argument("--currency", default=None, metavar="CODE",
                         help=f"display currency: {', '.join(CURRENCIES)} "
                              f"(default {DEFAULT_CURRENCY}, or set {CURRENCY_ENV})")
@@ -4537,6 +4572,12 @@ def apply_options(args) -> None:
         if clash:
             sys.exit("--summary-json always covers today, the last 7 and 30 days and "
                      f"all time; run it without {join_words(clash)}")
+    if args.plan:
+        clash = flags_given(args, "--since", "--until", "--period", "--project", "--session",
+                            "--adapter", "--html", "--rebuild-ledger")
+        if clash:
+            sys.exit("--plan sets what you pay against everything used this month; "
+                     f"run it without {join_words(clash)}")
     if args.current_rates:
         CURRENT_RATES.append(True)
     if args.ledger:
@@ -4627,7 +4668,7 @@ def report_label(args, project: str = "", session_label: str = "") -> str:
 
 
 def print_json(overall, groups, meta, unknown, label: str, by: str = "", sessions: bool = False,
-               covered: str = "", since=None, until=None) -> None:
+               covered: str = "", since=None, until=None, plan: float = 0.0) -> None:
     """--json: the run as one JSON object, for scripts.
 
     The totals first, as they always were, then what the terminal says around
@@ -4636,7 +4677,8 @@ def print_json(overall, groups, meta, unknown, label: str, by: str = "", session
     what the run would have cost without cache reads. With --by, the groups,
     and with --sessions, the dearest sessions, in the terminal's order. Last,
     its total tokens split as the "kept by the ledger" line splits them
-    (tokens_on_disk and tokens_ledger_only). Keys are only ever added, after
+    (tokens_on_disk and tokens_ledger_only), and with --plan what it is
+    worth, in dollars (plan_value()). Keys are only ever added, after
     the ones already there, so a script written for an older version still
     works: each tokens object keeps the counts it always had and gains total
     and fresh (token_totals()) after them.
@@ -4682,6 +4724,8 @@ def print_json(overall, groups, meta, unknown, label: str, by: str = "", session
     # After every key that was here before, groups and sessions included.
     out["tokens_on_disk"] = split["on_disk"]
     out["tokens_ledger_only"] = split["ledger_only"]
+    if plan:
+        out["plan"] = plan_value(groups, plan)
     print(json.dumps(out))
 
 
@@ -4752,7 +4796,7 @@ def main(argv=None) -> None:
     # converts for itself, so the display currency plays no part here and a
     # mistyped TOKENMETER_CURRENCY cannot blank it.
     if args.summary_json:
-        print(json.dumps(summary(ledger=not args.no_ledger)))
+        print(json.dumps(summary(ledger=not args.no_ledger, plan=plan_price(args))))
         # After the output, and at most once a day: see daily_price_check().
         daily_price_check()
         return
@@ -4791,13 +4835,13 @@ def main(argv=None) -> None:
     label = report_label(args, project, session_label)
     if args.json:
         print_json(overall, groups, meta, unknown, label, by=args.by, sessions=args.sessions,
-                   covered=covered_span(groups, paths), since=since, until=until)
+                   covered=covered_span(groups, paths), since=since, until=until, plan=plan_price(args))
     elif args.html:
         write_dashboard(overall, groups, meta, unknown, label, args.html, paths, parts,
                         show=not args.no_open)
     else:
         print_report(overall, groups, meta, unknown, args.by, label, args.sessions,
-                     covered=covered_span(groups, paths))
+                     covered=covered_span(groups, paths), plan=plan_price(args))
     daily_price_check()
 
 
