@@ -7,6 +7,10 @@
   the total of every call that can no longer change and adds only the rest;
   anything that could change an old call, and each new day, still counts
   everything. Every figure, note and ledger row was the same on that history.
+- The menu's warning about a price page appears only when the page differs for
+  a model in your history. A provider listing a model you have never called
+  no longer shows '1 Note Needs Attention'; the note is still under the
+  report and on the dashboard.
 - The menu bar no longer freezes when the engine gets stuck or prints a great
   many warnings: it stops waiting after ten minutes and tries again.
 - The installer writes Claude Code's `settings.json` beside the old one and

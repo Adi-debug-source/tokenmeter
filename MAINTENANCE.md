@@ -427,8 +427,9 @@ the others, through `compare_with_page()`, the comparison `--check-prices`
 prints. The whole check gives up after `DAILY_CHECK_SECONDS` (8, the lookup's
 own fetch timeout), and a page still unanswered then counts as a failed read.
 
-`rates_note()` adds the match date to each table's note, or warns on a
-difference, or once the page has failed on `DAILY_CHECK_WARN_DAYS` (2) days
+`rates_note()` adds the match date to each table's note, or says what differs,
+as a warning when the history holds one of the models it names. It also warns
+once the page has failed on `DAILY_CHECK_WARN_DAYS` (2) days
 in a row. `--offline`, `TOKENMETER_OFFLINE=1` and the status line make no
 request. To force a check today, delete the provider's entry under
 `page_checks`, or the whole file.

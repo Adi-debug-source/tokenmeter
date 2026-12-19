@@ -2677,9 +2677,13 @@ def report_notes(groups, unknown, fetched=None, only=None) -> list:
                               "(zero where there is no table at all). "
                               f"Add {'it' if len(unknown) == 1 else 'them'} under pricing/."
                               + ("" if ONLINE_LOOKUP[0] else " The online lookup is off.")))
+    used = defaultdict(set)
+    for provider, model in groups.get("provider_model", {}):
+        if provider in TABLES:
+            used[provider].add(table_name(TABLES[provider], model) or model)
     for provider in sorted(groups.get("provider", {})):
         # VERIFIED_ON, and what the daily price check last found on the page.
-        note = rates_note(provider)
+        note = rates_note(provider, used[provider])
         if note:
             notes.append(note)
     return notes
@@ -4093,16 +4097,20 @@ def daily_price_check(fetch=None, deadline: float = DAILY_CHECK_SECONDS) -> list
     return due
 
 
-def rates_note(provider: str):
+def rates_note(provider: str, used: set):
     """The note a report carries about a provider's table, as (level, text),
-    or None when the provider has no table.
+    or None when the provider has no table. used is the provider's models
+    in this view, as its table names them.
 
     It starts with VERIFIED_ON, worded as it always was: "checked" with how,
     or the stale warning. The daily check then adds to the same note:
       matched     "; live page matched 27 Oct 2026"
-      differs     a warning: "; since 27 Oct 2026 the live page differs for
-                  a and b and lists c, which the table lacks; run
-                  --check-prices"
+      differs     "; since 27 Oct 2026 the live page differs for a and b and
+                  lists c, which the table lacks; run --check-prices", the
+                  models in used named first. A warning only when one of
+                  them is in used: a model nobody here has called moves no
+                  figure, and Z.ai listing a new one kept a warning in the
+                  menu for weeks
       unreadable  a warning once the page has failed to read on
                   DAILY_CHECK_WARN_DAYS (2) days in a row: "; live page last
                   matched 20 Oct 2026, but could not be read since
@@ -4129,7 +4137,7 @@ def rates_note(provider: str):
         return dt.date.fromisoformat(iso).strftime("%d %b %Y").lstrip("0")
 
     def some(names):
-        names = list(names)
+        names = sorted(names, key=lambda m: m not in used)
         return join_words(names[:3] + ([f"{len(names) - 3} more"] if len(names) > 3 else []))
 
     if s["differs"] or s["unlisted"]:
@@ -4139,7 +4147,8 @@ def rates_note(provider: str):
         if s["unlisted"]:
             what.append(f"lists {some(s['unlisted'])}, which the table lacks")
         since = f"since {day(s['differs_since'])} " if s["differs_since"] else ""
-        return "warn", f"{text}; {since}the live page {' and '.join(what)}; run --check-prices"
+        mine = not used.isdisjoint(s["differs"] + s["unlisted"])
+        return "warn" if mine else level, f"{text}; {since}the live page {' and '.join(what)}; run --check-prices"
     if s["failures"] >= DAILY_CHECK_WARN_DAYS:
         last = f"last matched {day(s['matched'])}, but " if s["matched"] else ""
         return "warn", (f"{text}; live page {last}could not be read since "
