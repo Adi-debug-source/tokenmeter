@@ -996,25 +996,52 @@ class TestInstallerSettings(Base):
     """install.sh is never run by the tests. The Python it edits Claude
     Code's settings.json with is cut out of it and run on one made here."""
 
-    def edit_settings(self, path, before=""):
+    def edit_settings(self, path, before="", mode="set"):
         script = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "install.sh"), encoding="utf-8")
         start = script.index("<<'PY'\n") + len("<<'PY'\n")
         code = os.path.join(self.tmp, "edit.py")
         with open(code, "w") as f:
             f.write(script[start:script.index("\nPY\n", start)] + "\n")
         return subprocess.run(["/bin/sh", "-c", before + 'exec "$@"', "sh", sys.executable, "-B", code, path,
-                               "set", "python3 statusline.py"], capture_output=True, text=True, timeout=60)
+                               mode, "python3 tokenmeter/statusline.py"], capture_output=True, text=True, timeout=60)
 
     def test_a_write_cut_short_leaves_the_settings_as_they_were(self):
         """install.sh opened settings.json for writing and then wrote it, so
         a full disk or a crash between the two left Claude Code with an empty
-        or half-written file. Here no file can be written to at all."""
-        path = os.path.join(self.tmp, "settings.json")
+        or half-written file. Here no file can be written to at all. Nothing
+        is left behind, half a private file least of all, and the installer
+        goes on."""
+        folder = os.path.join(self.tmp, "claude")
+        os.makedirs(folder)
+        path = os.path.join(folder, "settings.json")
         with open(path, "w") as f:
             f.write('{"model": "opus"}\n')
         done = self.edit_settings(path, before="ulimit -f 0; ")
-        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("so it was left alone", done.stdout)
+        self.assertNotIn("status line added", done.stdout)
         self.assertEqual(slurp(path), '{"model": "opus"}\n')
+        self.assertEqual(os.listdir(folder), ["settings.json"])
+
+    def test_settings_that_cannot_be_changed_do_not_stop_an_uninstall(self):
+        """An error here ends install.sh, which runs under set -e, with the
+        engine and the command still in place. A folder or a file that
+        cannot be written to is left alone and said so."""
+        saved = json.dumps({"statusLine": {"command": "python3 tokenmeter/statusline.py"}})
+        for what in ("folder", "file"):
+            with self.subTest(what=what):
+                folder = os.path.join(self.tmp, "read-only-" + what)
+                os.makedirs(folder)
+                path = os.path.join(folder, "settings.json")
+                with open(path, "w") as f:
+                    f.write(saved)
+                os.chmod(path if what == "file" else folder, 0o400 if what == "file" else 0o500)
+                done = self.edit_settings(path, mode="remove")
+                os.chmod(folder, 0o700)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("the status line was not removed from it; do that by hand", done.stdout)
+                self.assertEqual(slurp(path), saved)
+                self.assertEqual(os.listdir(folder), ["settings.json"])
 
     def test_a_linked_settings_file_stays_linked_and_keeps_its_mode(self):
         """Swapping a new file in would replace the link a dotfiles folder
@@ -1029,8 +1056,8 @@ class TestInstallerSettings(Base):
         self.assertTrue(os.path.islink(link))
         self.assertEqual(os.stat(real).st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(slurp(real)), {"model": "opus", "statusLine": {
-            "type": "command", "command": "python3 statusline.py", "padding": 0}})
-        self.assertEqual([n for n in os.listdir(self.tmp) if n.endswith(".new")], [])
+            "type": "command", "command": "python3 tokenmeter/statusline.py", "padding": 0}})
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.startswith("settings.json.")], [])
 
 
 class TestInstallerSystemPython(Base):

@@ -14,7 +14,8 @@
 - The menu bar no longer freezes when the engine gets stuck or prints a great
   many warnings: it stops waiting after ten minutes and tries again.
 - The installer writes Claude Code's `settings.json` beside the old one and
-  swaps it in, so an install cut short cannot leave it damaged.
+  swaps it in, so an install cut short cannot leave it damaged, and settings
+  it cannot change no longer stop an install or an uninstall halfway.
 - **GPT-5.6 Sol is back at $5 in and $30 out per million tokens from 1
   December 2026**, when OpenAI's promotional price ended. Calls since then
   were priced at $4 and $20.

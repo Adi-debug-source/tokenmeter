@@ -470,6 +470,17 @@ class TestTheNote(Pages):
         self.assertEqual(text, f"{self.base()}; live page last matched {pretty(last)}, but could "
                                f"not be read since {pretty(since)}; run --check-prices")
 
+    def test_an_unreadable_page_warns_whatever_it_listed_before(self):
+        """The differences of the last good read are kept through failures.
+        With one in a model nobody here used, the note stopped at that, as
+        information, and never said the page had since been unreadable."""
+        since = TODAY - dt.timedelta(days=20)
+        self.save_state(tried=TODAY.isoformat(), unlisted=["alpha-new"], differs_since=since.isoformat(),
+                        failures=20, failing_since=since.isoformat(), error="OSError: timed out")
+        self.assertEqual(self.note(), ("warn", f"{self.base()}; since {pretty(since)} the live page lists "
+                                               "alpha-new, which the table lacks; live page could not be read "
+                                               f"since {pretty(since)}; run --check-prices"))
+
     def test_two_failures_on_one_day_count_once(self):
         """The threshold counts days, not attempts: a failed daily read and a
         failed --check-prices the same day are one bad day, not two."""

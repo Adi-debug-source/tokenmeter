@@ -132,7 +132,7 @@ Tokenmeter's only claim is that its numbers are right, so most of the work in it
 - **Each call is counted once.** Harnesses write the same response several times: once per streamed block, again when a session is resumed or forked. Counting log lines overstates usage several times over; Tokenmeter keys every call by its response id and keeps the complete copy.
 - **History outlives the logs.** Claude Code deletes transcripts after 30 days by default. Tokenmeter keeps its own ledger of tokens, never money, so 'all time' does not shrink and the whole history reprices when a rate table changes.
 - **Rates are dated.** A price change is a new dated row, never an edit, so a call is always priced at the rate in force on the day it was made.
-- **Most of its tests guard a bug that was once real.** There are 765, standard library only, with no network, and they run in about ten seconds. Each names in its docstring the bug it guards. CI runs them on macOS and, on Linux, under Python 3.9, 3.13, 3.14 and 3.15, where everything must also compile with warnings as errors.
+- **Most of its tests guard a bug that was once real.** There are 767, standard library only, with no network, and they run in about ten seconds. Each names in its docstring the bug it guards. CI runs them on macOS and, on Linux, under Python 3.9, 3.13, 3.14 and 3.15, where everything must also compile with warnings as errors.
 - **No packages, no account, no telemetry.** The engine is standard-library Python. A report fetches only public price lists, pricing pages and exchange rates, and `--offline` stops those.
 
 ## How it works

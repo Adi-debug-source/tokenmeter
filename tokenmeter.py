@@ -4140,6 +4140,7 @@ def rates_note(provider: str, used: set):
         names = sorted(names, key=lambda m: m not in used)
         return join_words(names[:3] + ([f"{len(names) - 3} more"] if len(names) > 3 else []))
 
+    said = []
     if s["differs"] or s["unlisted"]:
         what = []
         if s["differs"]:
@@ -4147,12 +4148,16 @@ def rates_note(provider: str, used: set):
         if s["unlisted"]:
             what.append(f"lists {some(s['unlisted'])}, which the table lacks")
         since = f"since {day(s['differs_since'])} " if s["differs_since"] else ""
-        mine = not used.isdisjoint(s["differs"] + s["unlisted"])
-        return "warn" if mine else level, f"{text}; {since}the live page {' and '.join(what)}; run --check-prices"
+        if not used.isdisjoint(s["differs"] + s["unlisted"]):
+            level = "warn"
+        said.append(f"{since}the live page {' and '.join(what)}")
+    # Said whatever the page last listed: nobody knows what it says now.
     if s["failures"] >= DAILY_CHECK_WARN_DAYS:
+        level = "warn"
         last = f"last matched {day(s['matched'])}, but " if s["matched"] else ""
-        return "warn", (f"{text}; live page {last}could not be read since "
-                        f"{day(s['failing_since'] or s['tried'])}; run --check-prices")
+        said.append(f"live page {last}could not be read since {day(s['failing_since'] or s['tried'])}")
+    if said:
+        return level, f"{text}; {'; '.join(said)}; run --check-prices"
     if s["matched"]:
         return level, f"{text}; live page matched {day(s['matched'])}"
     return level, text

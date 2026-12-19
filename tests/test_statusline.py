@@ -98,9 +98,14 @@ class TestStatusLine(Base):
         of a case's time, and one at a time these were a third of the suite."""
         started = [TestStatusLine.start(self, payload, **options) for payload, options in runs]
         done = []
-        for process, here in started:
-            out, err = process.communicate(timeout=60)
-            done.append(types.SimpleNamespace(returncode=process.returncode, stdout=out, stderr=err, here=here))
+        try:
+            for process, here in started:
+                out, err = process.communicate(timeout=60)
+                done.append(types.SimpleNamespace(returncode=process.returncode, stdout=out, stderr=err, here=here))
+        finally:
+            for process, _ in started[len(done):]:  # one timed out: none outlives the test
+                process.kill()
+                process.communicate()
         return done
 
     def start(self, payload, counted=False, day_cache=None, **env):

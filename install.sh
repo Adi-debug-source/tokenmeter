@@ -44,7 +44,7 @@ done
 
 statusline_edit() {  # $1 = set | set-force | remove
     python3 - "$SETTINGS" "$1" "python3 $TARGET/statusline.py" <<'PY'
-import json, os, shutil, sys
+import json, os, sys, tempfile
 path, mode, command = sys.argv[1:4]
 path = os.path.realpath(path)  # a settings.json linked from elsewhere stays a link
 try:
@@ -61,7 +61,7 @@ mine = isinstance(current, dict) and "tokenmeter" in str(current.get("command", 
 if mode == "remove":
     if mine:
         del cfg["statusLine"]
-        print("  status line removed from settings.json")
+        done = "removed from"
     else:
         sys.exit(0)
 elif current == ours:
@@ -73,15 +73,27 @@ elif current and not mine and mode != "set-force":
     sys.exit(0)
 else:
     cfg["statusLine"] = ours
-    print("  status line added to settings.json")
-os.makedirs(os.path.dirname(path), exist_ok=True)
+    done = "added to"
 # Written beside it and swapped in, so a write cut short leaves the old file.
-with open(path + ".new", "w") as f:
-    json.dump(cfg, f, indent=2)
-    f.write("\n")
-if os.path.exists(path):
-    shutil.copymode(path, path + ".new")
-os.replace(path + ".new", path)
+# A settings file that cannot be changed must not stop the rest.
+new = None
+try:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.exists(path) and not os.access(path, os.W_OK):
+        raise PermissionError("it is read-only")
+    fd, new = tempfile.mkstemp(dir=os.path.dirname(path), prefix="settings.json.")
+    with open(fd, "w") as f:
+        json.dump(cfg, f, indent=2)
+        f.write("\n")
+    if os.path.exists(path):
+        os.chmod(new, os.stat(path).st_mode & 0o777)
+    os.replace(new, path)
+    print(f"  status line {done} settings.json")
+except OSError as e:
+    if new and os.path.exists(new):
+        os.remove(new)
+    print(f"  settings.json could not be written ({e.strerror or e}), so it was left alone.")
+    print(f"  the status line was not {done} it; do that by hand")
 PY
 }
 
