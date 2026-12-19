@@ -365,6 +365,11 @@ class TestOpenAIPublishedRates(Base):
     Specialized models table, whose "(short context)" rows give OFFICIAL
     and WRITES and whose "(long context)" rows give LONG.
 
+    gpt-6.3-astra and the seven Healthcare model configurations are typed
+    from the same address fetched on 19 December 2026 (HTTP 200, 28,205
+    bytes): the Flagship Standard and Fast tables and the Specialized models'
+    two tabs. So is gpt-5.6-sol's price from 1 December, in its own test.
+
     Retired models, each from the copy of the maker's page cited beside it:
       https://web.archive.org/web/20260730195107/https://developers.openai.com/api/docs/pricing
         sha256 47fc2f9d0436f0e2761c28bfb0965a75119bc04fa7217a53b5666e1247101b09
@@ -386,6 +391,15 @@ class TestOpenAIPublishedRates(Base):
     """
 
     OFFICIAL = {
+        # 19 December 2026: Flagship, then Healthcare model configurations.
+        "gpt-6.3-astra": (8.00, 40.00, 0.40),
+        "gpt-6.3-astra-healthcare": (8.00, 40.00, 0.40),
+        "gpt-6.2-astra-healthcare": (8.00, 40.00, 0.40),
+        "gpt-6.2-sol-healthcare": (2.00, 10.00, 0.10),
+        "gpt-6-astra-healthcare": (10.00, 50.00, 1.00),
+        "gpt-6.1-sol-healthcare": (2.00, 10.00, 0.10),
+        "gpt-6.1-terra-healthcare": (1.00, 5.00, 0.05),
+        "gpt-6-luna-healthcare": (0.10, 0.50, 0.01),
         # Flagship models, Standard, short context (19 November 2026).
         "gpt-6.2-astra": (8.00, 40.00, 0.40), "gpt-6.2-sol": (2.00, 10.00, 0.10),
         # Flagship models, Standard, short context (27 October 2026).
@@ -454,6 +468,14 @@ class TestOpenAIPublishedRates(Base):
     # input, listed at its fast input rate. Every other model is absent from
     # the Fast tables and its copy, so it has no fast rate.
     FAST = {
+        "gpt-6.3-astra": (16.00, 80.00, 0.80),
+        "gpt-6.3-astra-healthcare": (16.00, 80.00, 0.80),
+        "gpt-6.2-astra-healthcare": (16.00, 80.00, 0.80),
+        "gpt-6.2-sol-healthcare": (4.00, 20.00, 0.20),
+        "gpt-6-astra-healthcare": (20.00, 100.00, 2.00),
+        "gpt-6.1-sol-healthcare": (4.00, 20.00, 0.20),
+        "gpt-6.1-terra-healthcare": (2.00, 10.00, 0.10),
+        "gpt-6-luna-healthcare": (0.20, 1.00, 0.02),
         "gpt-6.2-astra": (16.00, 80.00, 0.80), "gpt-6.2-sol": (4.00, 20.00, 0.20),
         "gpt-6-astra": (20.00, 100.00, 2.00), "gpt-6.1-sol": (4.00, 20.00, 0.20),
         "gpt-6.1-terra": (2.00, 10.00, 0.10), "gpt-6-luna": (0.20, 1.00, 0.02),
@@ -482,6 +504,11 @@ class TestOpenAIPublishedRates(Base):
     # the Life sciences table of 2 November 2026, before its cut; the
     # Specialized tab's $12.50 and $25 are pinned in its own test below.
     WRITES = {
+        "gpt-6.3-astra": (10.00, 20.00), "gpt-6.3-astra-healthcare": (10.00, 20.00),
+        "gpt-6.2-astra-healthcare": (10.00, 20.00), "gpt-6.2-sol-healthcare": (2.50, 5.00),
+        "gpt-6.1-terra-healthcare": (1.25, 2.50), "gpt-6-luna-healthcare": (0.125, 0.25),
+        # These two print "-": a write is ordinary input.
+        "gpt-6-astra-healthcare": (10.00, 10.00), "gpt-6.1-sol-healthcare": (2.00, 2.00),
         "gpt-6.2-astra": (10.00, 20.00), "gpt-6.2-sol": (2.50, 5.00),
         "gpt-6-cyber": (25.00, 50.00), "gpt-6.2-astra-law": (10.00, 20.00),
         "gpt-6-astra": (12.50, 25.00), "gpt-6.1-sol": (2.50, 5.00),
@@ -491,6 +518,7 @@ class TestOpenAIPublishedRates(Base):
         "gpt-5.6-cyber": (15.625, 31.25), "gpt-6-rosalind": (18.75, 37.50),
     }
     FAST_WRITES = {
+        "gpt-6.3-astra": (20.00, 40.00),
         "gpt-6.2-astra": (20.00, 40.00), "gpt-6.2-sol": (5.00, 10.00),
         "gpt-6-astra": (25.00, 50.00), "gpt-6.1-sol": (5.00, 10.00),
         "gpt-6.1-terra": (2.50, 5.00), "gpt-6-luna": (0.25, 0.50),
@@ -501,9 +529,17 @@ class TestOpenAIPublishedRates(Base):
     # Long context, "Long context: >272K input tokens": (input, output,
     # cached input, 30m write, 12h write). None where the page prints "-".
     LONG = {
+        "gpt-6.3-astra": (16.00, 60.00, 0.80, 20.00, 40.00),
+        "gpt-6.3-astra-healthcare": (16.00, 60.00, 0.80, 20.00, 40.00),
+        "gpt-6.2-astra-healthcare": (16.00, 60.00, 0.80, 20.00, 40.00),
+        "gpt-6.2-sol-healthcare": (4.00, 15.00, 0.20, 5.00, 10.00),
+        "gpt-6-astra-healthcare": (20.00, 75.00, 2.00, None, None),
+        "gpt-6.1-sol-healthcare": (4.00, 15.00, 0.20, None, None),
+        "gpt-6.1-terra-healthcare": (2.00, 7.50, 0.10, 2.50, 5.00),
+        "gpt-6-luna-healthcare": (0.20, 0.75, 0.02, 0.25, 0.50),
         "gpt-6.2-astra": (16.00, 60.00, 0.80, 20.00, 40.00),
         "gpt-6.2-sol": (4.00, 15.00, 0.20, 5.00, 10.00),
-        "gpt-6-cyber": (40.00, 150.00, 4.00, None, None),
+        "gpt-6-cyber": (40.00, 150.00, 4.00, 50.00, 100.00),  # writes from 19 December 2026
         "gpt-6.2-astra-law": (16.00, 60.00, 0.80, 20.00, 40.00),
         "gpt-6-astra": (20.00, 75.00, 2.00, 25.00, 50.00),
         "gpt-6.1-sol": (4.00, 15.00, 0.20, 5.00, 10.00),
@@ -520,6 +556,14 @@ class TestOpenAIPublishedRates(Base):
         "gpt-5.4-pro": (60.00, 270.00, None, None, None),
     }
     FAST_LONG = {
+        "gpt-6.3-astra": (32.00, 120.00, 1.60, 40.00, 80.00),
+        "gpt-6.3-astra-healthcare": (32.00, 120.00, 1.60, None, None),
+        "gpt-6.2-astra-healthcare": (32.00, 120.00, 1.60, None, None),
+        "gpt-6.2-sol-healthcare": (8.00, 30.00, 0.40, None, None),
+        "gpt-6-astra-healthcare": (40.00, 150.00, 4.00, None, None),
+        "gpt-6.1-sol-healthcare": (8.00, 30.00, 0.40, None, None),
+        "gpt-6.1-terra-healthcare": (4.00, 15.00, 0.20, None, None),
+        "gpt-6-luna-healthcare": (0.40, 1.50, 0.04, None, None),
         "gpt-6.2-astra": (32.00, 120.00, 1.60, 40.00, 80.00),
         "gpt-6.2-sol": (8.00, 30.00, 0.40, 10.00, 20.00),
         "gpt-6-astra": (40.00, 150.00, 4.00, 50.00, 100.00),
@@ -534,6 +578,8 @@ class TestOpenAIPublishedRates(Base):
 
     # Shutdown dates from the deprecations page.
     RETIRED = {
+        "gpt-5": "2026-12-11", "gpt-5-mini": "2026-12-11", "gpt-5-nano": "2026-12-11",
+        "gpt-5-pro": "2026-12-11", "o3": "2026-12-11", "o3-pro": "2026-12-11",
         "gpt-3.5-turbo-0125": "2026-10-23", "gpt-3.5-turbo": "2026-10-23",
         "gpt-4-0613": "2026-10-23", "gpt-4-1106-preview": "2026-10-23",
         "gpt-4-turbo-2024-04-09": "2026-10-23", "gpt-4.1-nano": "2026-10-23",
@@ -563,7 +609,7 @@ class TestOpenAIPublishedRates(Base):
         """Guards against an OpenAI rate typed wrongly into pricing/openai.py,
         a model on the page or in the archive missing from the table, or a
         table row no reading accounts for: the table must hold exactly these
-        77 ids (40 current, 37 retired), each at the Standard input, output
+        85 ids (42 current, 43 retired), each at the Standard input, output
         and cached input price on the day the page was read."""
         self.assertEqual(set(tm.TABLES["openai"].PRICES), set(self.OFFICIAL),
                          "openai table and the page's model list differ")
@@ -757,6 +803,28 @@ class TestOpenAIPublishedRates(Base):
                                     provider="openai")
                 self.assertAlmostEqual(c["cache_write"], w30 / 10, places=9)
 
+    def test_gpt_5_6_sol_returns_to_its_price_on_1_december_2026(self):
+        """The page of 19 November 2026 said GPT-5.6 Sol's promotional price
+        "is available until November 30, 2026". The archive copy of 1
+        December 2026, 11:33 UTC, and the live page of 19 December print $5
+        in, $0.50 cached, $6.25 and $12.50 writes and $30 out, Fast $10 and
+        $60, and over 272K $10 and $45. The table kept $4 and $20, a fifth
+        under on input and a third on output, for every call since."""
+        for day, (inp, out, hit, w30, w12, fast) in (
+                ("2026-11-30", (4.00, 20.00, 0.40, 5.00, 10.00, (8.00, 40.00))),
+                ("2026-12-01", (5.00, 30.00, 0.50, 6.25, 12.50, (10.00, 60.00)))):
+            with self.subTest(day=day):
+                row = self._row("gpt-5.6-sol", noon(day))
+                self.assertEqual((row["in"], row["out"], row["fast"]), (inp, out, fast))
+                c = tm.price_record("gpt-5.6-sol", usage(read=100_000, w5=50_000, w1=50_000),
+                                    when=noon(day), provider="openai")
+                self.assertAlmostEqual(c["cache_read"], hit / 10, places=9)
+                self.assertAlmostEqual(c["cache_write"], (w30 + w12) / 20, places=9)
+        c = tm.price_record("gpt-5.6-sol", usage(inp=280_000, out=M), when=noon("2026-12-01"),
+                            provider="openai")
+        self.assertAlmostEqual(c["input"], 0.28 * 10.00, places=9)
+        self.assertAlmostEqual(c["output"], 45.00, places=9)
+
     def test_gpt_6_rosalind_promotional_cut_read_on_19_november_2026(self):
         """The page of 19 November 2026 prints gpt-6-rosalind at $10 in, $1
         cached, $12.50 and $25 writes and $50 out, and over 272K $20, $2,
@@ -806,7 +874,7 @@ class TestOpenAIPublishedRates(Base):
                 self.assertAlmostEqual(c["output"], 7.5, places=9)
 
     def test_retired_models_and_their_shutdown_dates(self):
-        """The deprecations page's shutdown date for each of the 37 retired
+        """The deprecations page's shutdown date for each of the 43 retired
         ids. Guards against a retired model reported as current, a current
         one reported as retired, or a wrong date in the report's note that a
         retired model is kept at its last published price."""
@@ -816,7 +884,7 @@ class TestOpenAIPublishedRates(Base):
     def test_openai_cache_writes_are_billed_only_on_gpt6_and_gpt56(self):
         """1.25x input on GPT-6 and GPT-5.6; ordinary input on everything older."""
         for model, write in (("gpt-6-astra", 12.50), ("gpt-6.1-sol", 2.50), ("gpt-6-sol", 2.50), ("gpt-6-luna", 0.125),
-                             ("gpt-5.6-sol", 5.00), ("gpt-5.6-terra", 2.50), ("gpt-5.6-luna", 0.25),
+                             ("gpt-5.6-sol", 6.25), ("gpt-5.6-terra", 2.50), ("gpt-5.6-luna", 0.25),
                              ("gpt-5", 1.25), ("gpt-5.4", 2.50)):
             with self.subTest(model=model):
                 # 100K, under the 272K long-context line, which would double it.
@@ -877,7 +945,8 @@ class TestGooglePublishedRates(Base):
     """
 
     OFFICIAL = {
-        # Current, from the live page.
+        # Current, from the live page; Helium from that of 19 December 2026.
+        "gemini-helium": (1.50, 7.50, 0.075),
         "gemini-4-carbon": (2.00, 10.00, 0.10),
         "gemini-4-neon": (3.00, 15.00, 0.15),
         "gemini-4-hydrogen": (1.50, 7.50, 0.075),
@@ -923,6 +992,7 @@ class TestGooglePublishedRates(Base):
     # capture. None where the section has no Priority tab: Standard and Batch
     # only, or a single table.
     PRIORITY = {
+        "gemini-helium": (2.70, 13.50),
         "gemini-4-carbon": (3.60, 18.00),
         "gemini-4-neon": (5.40, 27.00),
         "gemini-4-hydrogen": (2.70, 13.50),
@@ -965,6 +1035,7 @@ class TestGooglePublishedRates(Base):
     # the figure chosen for the table and stated in its docstring, so $0.054
     # is pinned here.
     PRIORITY_CACHE = {
+        "gemini-helium": 0.135,
         "gemini-4-carbon": 0.18, "gemini-4-neon": 0.27, "gemini-4-hydrogen": 0.135,
         "gemini-4-argon": 0.18, "gemini-3.8-flash": 0.135, "gemini-3.6-flash": 0.135,
         "gemini-3.5-flash-lite": 0.054, "gemini-3.1-flash-lite": 0.045,
@@ -1027,7 +1098,7 @@ class TestGooglePublishedRates(Base):
         """Guards against a Gemini rate typed wrongly into pricing/google.py,
         a model on the page or in the archive missing from the table, or a
         table row no reading accounts for: the table must hold exactly these
-        32 ids, each at the Standard tab's input, output and caching price on
+        33 ids, each at the Standard tab's input, output and caching price on
         the day the page was read."""
         self.assertEqual(set(tm.TABLES["google"].PRICES), set(self.OFFICIAL),
                          "google table and the page's model list differ")
@@ -1136,6 +1207,39 @@ class TestGooglePublishedRates(Base):
                     self.assertAlmostEqual(f["input"], pri[0], places=9)
                     self.assertAlmostEqual(f["output"], pri[1], places=9)
                     self.assertAlmostEqual(f["cache_read"], pri[2], places=9)
+
+    def test_gemini_2_5_pro_is_billed_at_3_8_flash_rates_from_1_december(self):
+        """The changelog, 1 December 2026: requests to gemini-2.5-pro
+        "automatically route to gemini-3.8-flash at Gemini 3.8 Flash rates",
+        $0.75 in, $3.75 out and $0.075 cached, doubling on 1 January 2027,
+        with no long-context tier. The table kept charging 2.5 Pro's own
+        $1.25 and $10, and twice the input over 200K."""
+        u = usage(inp=M, out=M, read=M)
+        for day, want in (("2026-11-30", (2.50, 15.00, 0.25)), ("2026-12-01", (0.75, 3.75, 0.075)),
+                          ("2027-01-01", (1.50, 7.50, 0.15))):
+            with self.subTest(day=day):
+                c = self.price("gemini-2.5-pro", u, when=noon(day))
+                for field, dollars in zip(("input", "output", "cache_read"), want):
+                    self.assertAlmostEqual(c[field], dollars, places=9)
+        for model, to in (("gemini-2.5-flash", "gemini-3.5-flash-lite"),
+                          ("gemini-4-argon", "gemini-4-carbon")):
+            with self.subTest(model=model):
+                self.assertEqual(self.price(model, u, when=noon("2026-12-19")),
+                                 self.price(to, u, when=noon("2026-12-19")))
+
+    def test_gemini_4_cache_writes_are_paid_from_12_january_2027(self):
+        """The page: "Starting January 12, 2027, cache writes on all Gemini 4
+        models cost 1.25x your service tier's base input rate." Before that
+        day a write is ordinary input, and on other models it stays so."""
+        u = usage(w5=100_000)
+        for model, inp in (("gemini-4-carbon", 4.00), ("gemini-4-neon", 3.00),
+                           ("gemini-4-hydrogen", 1.50), ("gemini-4-argon", 4.00)):
+            for day, mult in (("2027-01-11", 1.0), ("2027-01-12", 1.25)):
+                with self.subTest(model=model, day=day):
+                    c = self.price(model, u, when=noon(day))
+                    self.assertAlmostEqual(c["cache_write"], inp * mult / 10, places=9)
+        c = self.price("gemini-helium", u, when=noon("2027-01-12"))
+        self.assertAlmostEqual(c["cache_write"], 0.15, places=9)
 
     def test_custom_tools_variant_is_priced_as_3_1_pro_preview(self):
         """Guards the page's one section for two ids: "gemini-3.1-pro-preview
@@ -1258,15 +1362,20 @@ class TestSmallerProvidersPublishedRates(Base):
     """DeepSeek and Mistral, typed from their pages on 26 September 2026.
     (input, output, cached), standard or peak rates. Mistral Large 4 added
     from Mistral's page as saved on 2 November 2026, as its second reading
-    prints it in TestMistralLarge4PublishedRates below. Moonshot and Z.ai
-    have their own classes below."""
+    prints it in TestMistralLarge4PublishedRates below. Mistral's current
+    models typed again from its page as saved on 19 December 2026, where "-"
+    for cached input is listed as the input price: no discount. Moonshot and
+    Z.ai have their own classes below."""
 
     OFFICIAL = {
         "deepseek": {"deepseek-flash": (0.30, 1.20, 0.006), "deepseek-v4-pro": (1.32, 3.96, 0.044)},
         "mistral": {"mistral-large-2512": (0.5, 1.5, 0.05), "mistral-medium-3-5": (1.5, 7.5, 0.15),
-                    "mistral-small-2603": (0.15, 0.6, 0.015), "ministral-14b-2512": (0.2, 0.2, 0.02),
-                    "ministral-8b-2512": (0.15, 0.15, 0.015), "ministral-3b-2512": (0.1, 0.1, 0.01),
-                    "codestral-2508": (0.3, 0.9, 0.03), "zai-glm-5-3": (1.4, 4.4, 0.14),
+                    "mistral-small-2603": (0.15, 0.6, 0.15), "ministral-14b-2512": (0.2, 0.2, 0.2),
+                    "ministral-8b-2512": (0.15, 0.15, 0.15), "ministral-3b-2512": (0.1, 0.1, 0.1),
+                    "codestral-2508": (0.3, 0.9, 0.3), "zai-glm-5-3": (1.4, 4.4, 0.14),
+                    "mistral-5-nano": (0.105, 0.3, 0.0125), "mistral-5-flash": (0.21, 0.6, 0.025),
+                    "zai-glm-5-4": (1.4, 4.4, 0.18), "zai-glm-5-3-flash": (0.15, 0.5, 0.03),
+                    "deepseek-v4-1-flash-1017": (0.3, 1.2, 0.007),
                     "zai-glm-5-2": (1.4, 4.4, 0.14), "mistral-large-4": (0.7, 2.1, 0.07)},
     }
 
@@ -1280,6 +1389,24 @@ class TestSmallerProvidersPublishedRates(Base):
                     self.assertAlmostEqual(row["in"], inp, places=9)
                     self.assertAlmostEqual(row["out"], out, places=9)
                     self.assertAlmostEqual(row["in"] * row["cache_read_mult"], hit, places=9)
+
+    def test_mistral_cached_rates_change_on_their_day(self):
+        """Archive copies of Mistral's page print a cached rate of a tenth of
+        input for five models until 24 November 2026 and "-" from 27
+        November; GLM-5.4's went from $0.14 (16 December) to $0.18 (18
+        December). One row for each charged cache hits after the change at a
+        tenth of what the page prints, or at $0.14."""
+        for model, day_before, day, was, now in (
+                ("mistral-small-2603", "2026-11-26", "2026-11-27", 0.015, 0.15),
+                ("ministral-14b-2512", "2026-11-26", "2026-11-27", 0.02, 0.2),
+                ("ministral-8b-2512", "2026-11-26", "2026-11-27", 0.015, 0.15),
+                ("ministral-3b-2512", "2026-11-26", "2026-11-27", 0.01, 0.1),
+                ("codestral-2508", "2026-11-26", "2026-11-27", 0.03, 0.3),
+                ("zai-glm-5-4", "2026-12-17", "2026-12-18", 0.14, 0.18)):
+            for when, want in ((day_before, was), (day, now)):
+                with self.subTest(model=model, when=when):
+                    c = tm.price_record(model, usage(read=1_000_000), when=noon(when), provider="mistral")
+                    self.assertAlmostEqual(c["cache_read"], want, places=9)
 
     def test_deepseek_is_half_price_outside_peak_hours(self):
         """Peak is 01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday."""
@@ -1582,7 +1709,8 @@ class TestZaiPublishedRates(Base):
     """
 
     OFFICIAL = {
-        # Latest Models
+        # Latest Models; GLM-5.4 from the page of 19 December 2026
+        "glm-5.4": (1.4, 4.4, 0.26),
         "glm-5.3": (1.4, 4.4, 0.26),
         "glm-5.3-flash": (0.15, 0.50, 0.03),
         "glm-5.3-flashx": (0.37, 1.25, 0.075),
@@ -1716,6 +1844,9 @@ class TestMiniMaxPublishedRates(Base):
     """
 
     OFFICIAL = {
+        # The page of 19 December 2026, "Official Models".
+        "MiniMax-M4": (0.80, 3.10, 0.05),
+        "MiniMax-M4-Highspeed": (1.60, 6.20, 0.10),
         "MiniMax-M3.1-Flash": (0.15, 0.60, 0.015),
         "MiniMax-M3": (0.30, 1.20, 0.06),
     }
@@ -1739,7 +1870,7 @@ class TestMiniMaxPublishedRates(Base):
     def test_every_rate_matches_the_pricing_page(self):
         """Guards against a MiniMax rate typed wrongly into pricing/minimax.py,
         a model on the page missing from the table, or a table row the page
-        does not list: the table must hold exactly the page's two ids, each
+        does not list: the table must hold exactly the page's four ids, each
         row in force on 2 November 2026 at the page's Input, Output and Prompt
         caching Read."""
         self.assertEqual(set(minimax.PRICES), set(self.OFFICIAL),

@@ -149,10 +149,10 @@ class TestLongContextAndSpeed(Base):
         self.assertAlmostEqual(at["output"], 12.0, places=9)
 
     def test_gemini_long_context_is_over_200k(self):
-        at = tm.price_record("gemini-2.5-pro", usage(inp=200_000, out=1_000_000), provider="google")
-        over = tm.price_record("gemini-2.5-pro", usage(inp=200_001, out=1_000_000), provider="google")
-        self.assertAlmostEqual(at["output"], 10.0, places=9)
-        self.assertAlmostEqual(over["output"], 15.0, places=9)
+        at = tm.price_record("gemini-3.1-pro-preview", usage(inp=200_000, out=1_000_000), provider="google")
+        over = tm.price_record("gemini-3.1-pro-preview", usage(inp=200_001, out=1_000_000), provider="google")
+        self.assertAlmostEqual(at["output"], 12.0, places=9)
+        self.assertAlmostEqual(over["output"], 18.0, places=9)
 
     def test_anthropic_has_no_long_context_surcharge(self):
         c = tm.price_record("claude-opus-5", usage(inp=900_000, out=1_000_000))
@@ -480,12 +480,12 @@ class TestOpenAIRules(Base):
                 self.assertAlmostEqual(c["output"], want[1], places=9)
 
     def test_retired_models_keep_their_last_published_price(self):
-        """Guards a retired model dropping to the fallback: each of the 37
+        """Guards a retired model dropping to the fallback: each of the 43
         RETIRED ids has a row and an ISO date, a call long after retirement
         is still recognised and priced at its row, and archive-priced figures
         (gpt-4-32k $60 / $120, davinci-002 $2 / $2) are reproduced."""
         table = self.table()
-        self.assertEqual(len(table.RETIRED), 37)
+        self.assertEqual(len(table.RETIRED), 43)
         later = dt.datetime(2026, 11, 1, 12, tzinfo=dt.timezone.utc)
         for model, day in table.RETIRED.items():
             with self.subTest(model=model):
@@ -855,7 +855,7 @@ class TestZaiRules(Base):
         """The table says when it was last read off the page, and does not
         claim a comparison with a real bill that nobody has made."""
         table = tm.TABLES["zai"]
-        self.assertEqual(table.VERIFIED_ON, "2026-10-27")
+        self.assertEqual(table.VERIFIED_ON, "2026-12-19")
         self.assertIs(table.MEASURED, False)
 
 
@@ -936,14 +936,14 @@ class TestMiniMaxRules(MiniMaxBase):
         c = self.cost("MiniMax-M3", searches=3)
         self.assertAlmostEqual(c["web_search"], 0.03, places=9)
 
-    def test_an_unknown_id_prices_at_minimax_m3_and_is_flagged(self):
+    def test_an_unknown_id_prices_at_minimax_m4_and_is_flagged(self):
         """An id the table lacks and no lookup has priced (MiniMax-M2.7, for
-        one, which existing users can call until 18 November 2026 but no
-        current MiniMax page prices) is priced at the fallback, MiniMax-M3,
+        one, which existing users could call until 18 November 2026 but no
+        current MiniMax page prices) is priced at the fallback, MiniMax-M4,
         and flagged as unrecognised, never passed off as its own price."""
         c = self.cost("MiniMax-M2.7", inp=100_000)
         self.assertTrue(c["_unknown_model"])
-        self.assertAlmostEqual(c["input"], 0.1 * 0.30, places=9)
+        self.assertAlmostEqual(c["input"], 0.1 * 0.80, places=9)
 
     def test_one_rate_since_launch(self):
         """The page prints no effective date, so each model has one row,

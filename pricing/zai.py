@@ -8,6 +8,12 @@ in USD." Every figure on it matched the rows already here; the one model new
 to the table is GLM-5.3-FlashX-Legal, sold at the FlashX figures to
 enterprise customers by application (Z.ai's GLM-5.3-Flash guide).
 
+On 19 December 2026 the markdown copy was read again in full (3,444 bytes):
+every figure already here was unchanged, and one model was new, GLM-5.4, at
+GLM-5.3's three figures. The archive copy of the page of 1 December 2026 does
+not list it and that of 2 December, 06:51 UTC, does. Its id, glm-5.4, is the
+"Model Code" in Z.ai's guide, https://docs.z.ai/guides/llm/glm-5.4.
+
 The page is plain markdown, so --check-prices reads it exactly. The older
 models sit in an "Other Pricing" accordion, which the markdown copy writes
 as a blockquote ("> | GLM-4.5 | ..."); page_rates() strips that prefix
@@ -66,7 +72,7 @@ What the page lists and this table deliberately leaves out:
 No model has left the page and Z.ai has published no retirement notice for
 any GLM text model, so there is no RETIRED entry. The page writes each model
 as its display name (GLM-4.5-AirX); its id is that name in lowercase, so no
-PAGE_NAMES is needed. Eleven of the seventeen ids are printed that way in
+PAGE_NAMES is needed. Twelve of the eighteen ids are printed that way in
 Z.ai's own guides and API reference; the other six (glm-4.7-flashx,
 glm-4.7-flash, glm-4.5-x, glm-4.5-air, glm-4.5-airx, glm-4.5-flash) are
 printed on none of the maker's pages read on 27 October 2026 and follow the
@@ -82,7 +88,7 @@ PROVIDER = "zai"
 NAME = "Z.ai"
 SOURCE = "https://docs.z.ai/guides/overview/pricing"
 SOURCE_MD = "https://docs.z.ai/guides/overview/pricing.md"
-VERIFIED_ON = "2026-10-27"
+VERIFIED_ON = "2026-12-19"
 MEASURED = False
 
 CACHE_WRITE_5M_MULT = 1.0
@@ -97,6 +103,7 @@ def _row(inp, out, cached=None):
 
 
 PRICES = {
+    "glm-5.4":              _row(1.40, 4.40, 0.26),
     "glm-5.3":              _row(1.40, 4.40, 0.26),
     "glm-5.3-flash":        _row(0.15, 0.50, 0.03),
     "glm-5.3-flashx":       _row(0.37, 1.25, 0.075),

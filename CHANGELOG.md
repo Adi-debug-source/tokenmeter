@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+- **GPT-5.6 Sol is back at $5 in and $30 out per million tokens from 1
+  December 2026**, when OpenAI's promotional price ended. Calls since then
+  were priced at $4 and $20.
+- **Gemini 2.5 Pro is priced at Gemini 3.8 Flash's rates from 1 December
+  2026**, which is what Google has billed its requests at since then. Calls
+  since then were priced at 2.5 Pro's own, higher rates.
+- Cached input on Mistral Small 4, the three Ministral 3 models and Codestral
+  costs the same as input from 27 November 2026, when Mistral's page stopped
+  printing a lower price.
+- New models: GPT-6.3 Astra and OpenAI's seven Healthcare configurations,
+  Gemini Helium, GLM-5.4, MiniMax-M4 and M4-Highspeed, Mistral 5 Nano and 5
+  Flash, and GLM-5.4, GLM 5.3 Flash and DeepSeek V4.1 Flash as Mistral hosts
+  them. From 12 January 2027 cache writes on the Gemini 4 models cost 1.25
+  times input, as Google has announced.
+- Ten models are no longer on their makers' price pages and are counted as
+  retired, so older usage is still priced: GPT-5, 5 mini, 5 nano and 5 pro,
+  o3 and o3-pro, Gemini 4 Argon, 2.5 Pro and 2.5 Flash, and Codestral, which
+  Mistral switches off on 31 December 2026.
+- `--check-prices` and the daily check read Google's, Mistral's and MiniMax's
+  pages again. All three had changed their layout. Mistral's check now also
+  names a model the table lacks.
+- A MiniMax model nobody has priced is charged at MiniMax-M4's rate as the
+  stand-in, where it was M3's.
+
 ## 1.4.2, 21 November 2026
 
 A wording release: the help text, the docs and one stricter test. No figure

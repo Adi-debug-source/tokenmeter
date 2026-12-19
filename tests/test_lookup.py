@@ -25,6 +25,13 @@ M = 1_000_000
 UTC = dt.timezone.utc
 
 
+def google_table(*rows):
+    """A price table as Google's page writes one, from (label, paid cell) pairs."""
+    cells = "".join(f"<tr>\n<td>\n\n{label}\n\n</td>\n<td>\n\nNot available\n\n</td>\n"
+                    f"<td>\n\n{paid}\n\n</td>\n</tr>\n" for label, paid in rows)
+    return f"<table>\n<tbody>\n{cells}</tbody>\n</table>\n"
+
+
 class TestOnlineLookup(Base):
     """The startup check, with every fetch faked. Nothing here uses the network."""
 
@@ -200,16 +207,14 @@ class TestOnlineLookup(Base):
         self.assertEqual(entry["checked"], dt.date.today().isoformat())
         self.assertNotIn("tried", entry)
 
-    # In the Markdoc the page has been written in since it moved to
+    # In the HTML tables of the markdown copy, since the page moved to
     # aistudio.google.com (2 November 2026); it was HTML before.
     GOOGLE_PAGE = (
-        '## Gemini 9 Flash  {% id="gemini-9-flash" %}\n'
+        '## Gemini 9 Flash {#gemini-9-flash}\n'
         '*[`gemini-9-flash`](/docs/models/gemini-9-flash)*\n'
-        '{% table %}\n'
-        '* Input price\n* Free\n* $0.75\n$1.50 starting January 1, 2027\n---\n'
-        '* Output price\n* Free\n* $3.75\n$7.50 starting January 1, 2027\n---\n'
-        '* Context caching price\n* Free\n* $0.075\n$0.15 starting January 1, 2027\n'
-        '{% /table %}\n')
+        + google_table(("Input price", "$0.75\n$1.50 starting January 1, 2027"),
+                       ("Output price", "$3.75\n$7.50 starting January 1, 2027"),
+                       ("Context caching price", "$0.075\n$0.15 starting January 1, 2027")))
 
     def test_a_looked_up_price_keeps_its_dates(self):
         """A page with a launch price and a later one was saved as one row at
@@ -429,23 +434,20 @@ class TestPrivateCaches(Base):
 
 
 class TestGooglePageReader(Base):
-    """pricing/google.py reads Google's page in Markdoc: one "## " heading per
-    model, its id in backticks, then a Standard tab holding a table of
-    three-cell rows. The real page is not fetched here; these blocks are
-    shaped like it. They were HTML until the page moved to
-    aistudio.google.com and the reader with it (2 November 2026)."""
+    """pricing/google.py reads the markdown copy of Google's page: one "## "
+    heading per model, its id in backticks, then a Standard label over an
+    HTML table of three-cell rows. The real page is not fetched here; these
+    blocks are shaped like it. They were Markdoc until the page changed (16
+    December 2026)."""
 
     def page(self, *models):
         """One block per (id, input cell, output cell, caching cell)."""
         out = ""
         for mid, inp, out_, cache in models:
-            rows = "---\n".join(f"* {label}\n* Not available\n* {paid}\n"
-                                for label, paid in (("Input price", inp),
-                                                    ("Output price (including thinking tokens)", out_),
-                                                    ("Context caching price", cache)))
-            out += (f'## {mid}  {{% id="{mid}" %}}\n*[`{mid}`](/docs/models/{mid})*\n'
-                    f'{{% tabs %}}\n{{% tab title="Standard" %}}\n{{% table %}}\n{rows}'
-                    f'{{% /table %}}\n{{% /tab %}}\n{{% /tabs %}}\n')
+            out += (f"## {mid} {{#{mid}}}\n\n*[`{mid}`](/docs/models/{mid})*\n\nStandard\n\n"
+                    + google_table(("Input price", inp),
+                                   ("Output price (including thinking tokens)", out_),
+                                   ("Context caching price", cache)))
         return out
 
     def test_a_text_model_with_a_new_kind_of_name_is_flagged_as_unlisted(self):
@@ -453,15 +455,19 @@ class TestGooglePageReader(Base):
         -flash-lite, so Gemini 4 Argon sat on the page for three days with
         --check-prices saying every model matched. Any gemini-N-<word> text
         model counts now; live, transcription, speech, image, audio, embedding
-        and robotics models are still left out, as they always were."""
-        names = ("gemini-5-boron", "gemini-4.2-pro-preview", "gemini-4.1-flash-lite",
+        and robotics models are still left out, as they always were. Gemini
+        Helium's id has no number in it at all, which the filter then asked
+        for, so it too was on the page unflagged."""
+        names = ("gemini-xenon", "gemini-xenon-2", "gemini-embedding", "gemini-live-1", "gemini-decision-2",
+                 "gemini-5-boron", "gemini-4.2-pro-preview", "gemini-4.1-flash-lite",
                  "gemini-4-live", "gemini-4-transcribe", "gemini-4-flash-tts", "gemini-4-flash-image",
                  "gemini-4-flash-live-preview", "gemini-4-audio", "gemini-embedding-3",
                  "gemini-4-argon")
         page = self.page(*((m, "$1.00", "$2.00", "$0.10") for m in names))
         rates, unknown = tm.TABLES["google"].page_rates(lambda url: page, tm.md_tables)
         self.assertEqual(set(rates), set(names))
-        self.assertEqual(unknown, ["gemini-4.1-flash-lite", "gemini-4.2-pro-preview", "gemini-5-boron"])
+        self.assertEqual(unknown, ["gemini-4.1-flash-lite", "gemini-4.2-pro-preview", "gemini-5-boron",
+                                   "gemini-xenon", "gemini-xenon-2"])
 
     def test_dated_prices_are_read_as_two_rows(self):
         """Argon's cells as the page writes them on 16 October 2026."""
@@ -1017,27 +1023,28 @@ class TestAnthropicPageReader(Base):
 # page with a faked fetch, and each rule the table models.
 #
 # The saved page, fixtures/pages/openai_page.md, is lines cut verbatim from
-# https://developers.openai.com/api/docs/pricing.md as fetched on 19 November
-# 2026 at 00:28 UTC (HTTP 200, 24,045 bytes, sha256
-# 427698a0c4f1cf4abb2569cb0f9a4ca7fcacfa2f45d61a75f221f0b590ac5114): the
-# Flagship models' Standard, Batch, Flex, Fast and Ultrafast tabs, each with
-# the tab label printed on its own line above it, the long-context footnote
-# and the notes under them; the Images Standard tab; the Specialized models'
-# Standard and Fast tabs; and the fine-tuning Standard tab. Runs of blank
-# lines are cut to one. Nothing in it was typed by hand. A test that needs a
-# different page builds it from that copy.
+# https://developers.openai.com/api/docs/pricing.md as fetched on 19 December
+# 2026 (HTTP 200, 28,205 bytes): the whole page, with runs of blank lines cut
+# to one. Nothing in it was typed by hand. A test that needs a different page
+# builds it from that copy.
 
 OPENAI_PAGE_FILE = os.path.join(FIXTURES, "pages", "openai_page.md")
 
 
-# Typed from the page on 19 November 2026, not copied from the table: input,
+# Typed from the page on 19 November 2026, and gpt-6.3-astra, gpt-5.6-sol and
+# the Healthcare rows on 19 December 2026, not copied from the table: input,
 # output, cached input (Standard, short context).
 OPENAI_ON_THE_PAGE = {
+    "gpt-6.3-astra": (8, 40, 0.40),
+    "gpt-6.3-astra-healthcare": (8, 40, 0.40),
+    "gpt-6-astra-healthcare": (10, 50, 1.00),
+    "gpt-6.1-terra-healthcare": (1, 5, 0.05),
+    "gpt-6-luna-healthcare": (0.10, 0.50, 0.01),
     "gpt-6.2-astra": (8, 40, 0.40),
     "gpt-6.2-sol": (2, 10, 0.10),
     "gpt-6-astra": (10, 50, 1.00),
     "gpt-6.1-terra": (1, 5, 0.05),
-    "gpt-5.6-sol": (4, 20, 0.40),
+    "gpt-5.6-sol": (5, 30, 0.50),
     "gpt-5.5": (5, 30, 0.50),
     "gpt-5.5-pro": (30, 180, 30),
     "gpt-5.4-mini": (0.75, 4.50, 0.075),
@@ -1056,6 +1063,7 @@ OPENAI_ON_THE_PAGE = {
 
 # The models the saved page does not list: every one in RETIRED.
 OPENAI_OFF_THE_PAGE = [
+    "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5-pro", "o3", "o3-pro",
     "gpt-4.1-nano", "gpt-4o-2024-05-13", "o4-mini", "o3-mini", "o1", "o1-pro",
     "gpt-4-turbo-2024-04-09", "gpt-4-0613", "gpt-3.5-turbo", "gpt-3.5-turbo-0125",
     "gpt-4-1106-preview", "gpt-5.2-codex", "gpt-5.1-codex-max", "gpt-5.1-codex",
@@ -1189,7 +1197,7 @@ class TestOpenAIPageReader(Base):
         fields and the long row the long_ ones, as the ten-column tables'
         columns do, and a "-" in a long cell gives no figure. gpt-6-cyber is
         $20 / $100 / $2 with writes of $25 and $50, and over the line $40 /
-        $150 / $4 with no long write (the page prints "-"); gpt-5.6-cyber
+        $150 / $4 with writes of $50 and $100; gpt-5.6-cyber
         prints "-" across its long row, so has no long tier;
         gpt-rosalind-research prints "-" for both writes, the ordinary input
         rate; gpt-6.2-astra-law's long row is $16 / $60 / $0.80 / $20 / $40."""
@@ -1197,7 +1205,8 @@ class TestOpenAIPageReader(Base):
         self.assertEqual([m for m in rates if "context" in m or "(" in m], [])
         self.assertEqual(rates["gpt-6-cyber"],
                          {"in": 20, "out": 100, "cached": 2, "write": 25, "write_1h": 50,
-                          "long_in": 40, "long_out": 150, "long_cached": 4, "long_over": 272_000})
+                          "long_in": 40, "long_out": 150, "long_cached": 4, "long_over": 272_000,
+                          "long_write_5m": 50, "long_write_1h": 100})
         self.assertNotIn("long_in", rates["gpt-5.6-cyber"])
         research = rates["gpt-rosalind-research"]
         self.assertEqual((research["write"], research["write_1h"]), (5, 5))
@@ -1210,27 +1219,30 @@ class TestOpenAIPageReader(Base):
     def test_the_saved_page_agrees_with_the_table(self):
         """Guards a table row drifting from the page, and a retired model the
         page no longer lists being reported as missing: --check-prices's own
-        comparison finds the 40 current models the page prints, all 37
+        comparison finds the 42 current models the page prints, all 43
         retired ones off it, and none unlisted, and every current model
         matches in every column."""
         r = tm.compare_with_page(self.table, lambda url: self.page)
         self.assertEqual(r["error"], "")
-        self.assertEqual((r["matched"], r["expected"]), (40, 40))
+        self.assertEqual((r["matched"], r["expected"]), (42, 42))
         self.assertEqual(r["diffs"], [])
         self.assertEqual(r["absent"], [])
         self.assertEqual(r["unlisted"], [])
         self.assertEqual(sorted(r["retired"]), sorted(OPENAI_OFF_THE_PAGE))
 
     def test_the_long_context_threshold_is_read_from_the_footnote(self):
-        """Guards long_over being assumed: it comes from the page's footnote
-        (">272K input tokens"), follows a changed footnote, and falls back to
-        LONG_OVER only when the footnote is gone."""
+        """Guards long_over being assumed: it comes from the page's note
+        ("Above 272,000 input tokens"; ">272K input tokens" until the page
+        was reworded, which left the reader on its fallback unnoticed),
+        follows a changed note, and falls back to LONG_OVER only when the
+        note is gone."""
         rates, _ = self.read(self.page)
         self.assertEqual(rates["gpt-5.4"]["long_over"], 272_000)
         self.assertNotIn("long_over", rates["gpt-5.4-mini"])
-        rates, _ = self.read(self.page.replace(">272K input tokens", ">300K input tokens"))
+        rates, _ = self.read(self.page.replace("Above 272,000 input", "Above 300,000 input"))
         self.assertEqual(rates["gpt-5.4"]["long_over"], 300_000)
-        gone = "\n".join(l for l in self.page.splitlines() if not l.startswith("Short context:"))
+        gone = "\n".join(l for l in self.page.splitlines() if "Above 272,000" not in l)
+        self.assertNotIn("Above 272,000", gone)
         rates, _ = self.read(gone)
         self.assertEqual(rates["gpt-5.4"]["long_over"], self.table.LONG_OVER)
 
@@ -1272,9 +1284,9 @@ class TestOpenAIPageReader(Base):
     def test_a_table_it_can_no_longer_see_fails_the_check(self):
         """Guards a table the reader cannot place passing quietly: with the
         Specialized models' "Standard" label printed as "Standard tier", its
-        table is left unread and its 11 models are not found on the page.
-        --check-prices said "29 of 40 models match", then "Everything
-        matches", exited 0 and recorded the day as matched."""
+        table is left unread and its 18 models are not found on the page.
+        --check-prices said "29 of 40 models match" (11 were missing then),
+        then "Everything matches", exited 0 and recorded the day as matched."""
         lines = self.page.splitlines(True)
         at = lines.index("Standard\n", lines.index("Specialized models\n"))
         lines[at] = "Standard tier\n"
@@ -1283,13 +1295,13 @@ class TestOpenAIPageReader(Base):
                 contextlib.redirect_stdout(buf):
             code = tm.check_prices(fetch=lambda url: "".join(lines))
         out = buf.getvalue()
-        self.assertIn("29 of 40 models match", out)
+        self.assertIn("24 of 42 models match", out)
         self.assertEqual(code, 1)
         self.assertNotIn("Everything matches", out)
         with open(tm.PRICE_CACHE) as f:
             state = json.load(f)[tm.DAILY_CHECK_KEY]["openai"]
         self.assertEqual(state["matched"], "")
-        self.assertEqual(len(state["differs"]), 11)
+        self.assertEqual(len(state["differs"]), 18)
         self.assertIn("gpt-5.3-codex", state["differs"])
 
     def test_a_table_whose_heading_is_lost_is_not_read_as_the_tier_above(self):
@@ -1305,13 +1317,13 @@ class TestOpenAIPageReader(Base):
             lines = self.page.splitlines(True)
             at = lines.index(after_label + "\n")
             gone = lines.index(heading + "\n", at)
-            self.assertLessEqual(gone - at, 2)
+            self.assertLessEqual(gone - at, 4)
             return "".join(lines[:gone] + lines[gone + 1:])
         page = without("### Batch pricing data", "Batch")
         rates, _ = self.read(page)
         self.assertEqual((rates["gpt-6.2-astra"]["in"], rates["gpt-6-astra"]["in"]), (8, 10))
         c = tm.compare_with_page(self.table, lambda url: page)
-        self.assertEqual((c["matched"], c["diffs"], c["absent"]), (40, [], []))
+        self.assertEqual((c["matched"], c["diffs"], c["absent"]), (42, [], []))
         lines = self.page.splitlines(True)
         fast = lines.index("Fast\n", lines.index("Specialized models\n"))
         self.assertEqual(lines[fast + 2], "### Grouped Pricing Table data\n")
@@ -1321,7 +1333,7 @@ class TestOpenAIPageReader(Base):
         self.assertEqual((codex["in"], codex["out"], codex["cached"]), (1.75, 14, 0.175))
         self.assertNotIn("fast_in", codex)
         c = tm.compare_with_page(self.table, lambda url: page)
-        self.assertEqual((c["matched"], c["diffs"], c["absent"]), (40, [], []))
+        self.assertEqual((c["matched"], c["diffs"], c["absent"]), (42, [], []))
         rates, _ = self.read(without("### Fast pricing data", "Fast"))
         self.assertEqual(rates["gpt-6-astra"]["in"], 10)
         self.assertNotIn("fast_in", rates["gpt-6-astra"])
@@ -1342,7 +1354,7 @@ class TestOpenAIPageReader(Base):
         self.assertIn("gpt-5.3-codex", c["error"])
         page = self.page.replace(row, row + "\n| gpt-5.3-codex | $1.75 | $14.00 | $0.175 |")
         c = tm.compare_with_page(self.table, lambda url: page)
-        self.assertEqual((c["error"], c["matched"], c["diffs"]), ("", 40, []))
+        self.assertEqual((c["error"], c["matched"], c["diffs"]), ("", 42, []))
 
     def test_a_model_page_404_skips_only_that_model(self):
         """Guards one model page's 404 failing every other model: with want
@@ -1371,46 +1383,37 @@ class TestOpenAIPageReader(Base):
 # Google (Gemini API): the page reader in pricing/google.py, run on a saved
 # copy of the page with a faked fetch, and each rule the table models.
 #
-# The saved page, fixtures/pages/google_page.md, is eight model sections cut
+# The saved page, fixtures/pages/google_page.md, is nine model sections cut
 # verbatim, in page order, from https://aistudio.google.com/docs/pricing.md as
-# fetched on 19 November 2026 at 01:08 UTC (115,964 bytes), each from its "## "
-# heading to the next: Gemini 4 Carbon and 4 Argon (dated prices), 4 Neon and
-# 4 Hydrogen, 3.5 Flash-Lite, the 3.8 Live section (a model kind the reader
-# leaves out), 3.1 Pro Preview (long context, two ids) and 2.5 Flash (audio
-# prices beside the text ones, and a deprecation notice naming another
-# model's id). Nothing in it was typed by hand. A test that needs a different
-# page builds it from that copy. It replaced a cut of 2 November 2026 that
-# had the other five sections only, which in turn replaced a cut of the HTML
-# page at https://ai.google.dev/gemini-api/docs/pricing of 27 October
-# 2026, because the page moved and its HTML no longer holds the tables.
+# fetched on 19 December 2026 (123,600 bytes), each from its "## " heading to
+# the next: Gemini Carbon, Neon, Helium and Hydrogen, 3.8 Flash (dated
+# prices), 3.5 Flash-Lite, the 3.8 Live section (a model kind the reader
+# leaves out), 3.1 Pro Preview (long context, two ids) and 2.5 Flash-Lite
+# (audio prices beside the text ones). Nothing in it was typed by hand. A
+# test that needs a different page builds it from that copy. It replaced a cut
+# of 19 November 2026, when the same tables were Markdoc.
 
 GOOGLE_PAGE_FILE = os.path.join(FIXTURES, "pages", "google_page.md")
 
 
-# Typed from the page on 27 October 2026, not copied from the table: the
-# Standard and Priority tables of each text model; Gemini 4 Carbon, Neon and
-# Hydrogen typed from the copy of 19 November 2026 that the saved page is cut
-# from, which prints the same figures for the others.
+# Typed from the page of 19 December 2026, not copied from the table: the
+# Standard and Priority tables of each text model.
 GOOGLE_ON_THE_PAGE = {
-    "gemini-4-carbon": {
-        "in": 4.00, "out": 20.00, "cached": 0.20, "fast_in": 7.20, "fast_out": 36.00,
-        "_history": [
-            {"from": "", "in": 2.00, "out": 10.00, "cached": 0.10, "fast_in": 3.60, "fast_out": 18.00},
-            {"from": "2026-12-01", "in": 4.00, "out": 20.00, "cached": 0.20,
-             "fast_in": 7.20, "fast_out": 36.00}]},
+    "gemini-4-carbon": {"in": 4.00, "out": 20.00, "cached": 0.20, "fast_in": 7.20, "fast_out": 36.00},
+    "gemini-helium": {"in": 1.50, "out": 7.50, "cached": 0.075, "fast_in": 2.70, "fast_out": 13.50},
     "gemini-4-neon": {"in": 3.00, "out": 15.00, "cached": 0.15, "fast_in": 5.40, "fast_out": 27.00},
     "gemini-4-hydrogen": {"in": 1.50, "out": 7.50, "cached": 0.075, "fast_in": 2.70, "fast_out": 13.50},
-    "gemini-4-argon": {
-        "in": 4.00, "out": 20.00, "cached": 0.20, "fast_in": 7.20, "fast_out": 36.00,
+    "gemini-3.8-flash": {
+        "in": 1.50, "out": 7.50, "cached": 0.15, "fast_in": 2.70, "fast_out": 13.50,
         "_history": [
-            {"from": "", "in": 2.00, "out": 10.00, "cached": 0.10, "fast_in": 3.60, "fast_out": 18.00},
-            {"from": "2026-12-01", "in": 4.00, "out": 20.00, "cached": 0.20,
-             "fast_in": 7.20, "fast_out": 36.00}]},
+            {"from": "", "in": 0.75, "out": 3.75, "cached": 0.075, "fast_in": 1.35, "fast_out": 6.75},
+            {"from": "2027-01-01", "in": 1.50, "out": 7.50, "cached": 0.15,
+             "fast_in": 2.70, "fast_out": 13.50}]},
     "gemini-3.5-flash-lite": {"in": 0.30, "out": 2.50, "cached": 0.03, "fast_in": 0.54, "fast_out": 4.50},
     "gemini-3.1-pro-preview": {"in": 2.00, "out": 12.00, "cached": 0.20, "long_in": 4.00,
                                "long_out": 18.00, "long_cached": 0.40, "long_over": 200_000,
                                "fast_in": 3.60, "fast_out": 21.60},
-    "gemini-2.5-flash": {"in": 0.30, "out": 2.50, "cached": 0.03, "fast_in": 0.54, "fast_out": 4.50},
+    "gemini-2.5-flash-lite": {"in": 0.10, "out": 0.40, "cached": 0.01, "fast_in": 0.18, "fast_out": 0.72},
 }
 GOOGLE_ON_THE_PAGE["gemini-3.1-pro-preview-customtools"] = GOOGLE_ON_THE_PAGE["gemini-3.1-pro-preview"]
 
@@ -1445,11 +1448,11 @@ class TestGooglePageReaderOnTheSavedPage(Base):
 
     def test_the_page_is_read_where_it_now_lives(self):
         """By 2 November 2026 Google's pricing page had moved to
-        aistudio.google.com and was rendered in the browser from Markdoc, so
-        the reader, which looked for <h2> headings and <tbody> tables in the
-        HTML, found no rates at all and --check-prices could check nothing.
-        The reader must fetch the page's Markdoc copy at the new address and
-        read every text model's Standard and Priority figures from it."""
+        aistudio.google.com and was rendered in the browser, and by 16
+        December its markdown copy had changed from Markdoc to HTML tables.
+        Each time the reader found no rates at all and --check-prices could
+        check nothing. The reader must fetch that copy and read every text
+        model's Standard and Priority figures from it."""
         self.assertTrue(self.table.SOURCE.startswith("https://aistudio.google.com/"))
         self.assertEqual(self.table.SOURCE_MD, self.table.SOURCE + ".md")
         rates, _ = self.read(self.html)
@@ -1464,8 +1467,8 @@ class TestGooglePageReaderOnTheSavedPage(Base):
         c = tm.compare_with_page(self.table, lambda url: self.html)
         self.assertEqual((c["error"], c["found"]), ("", True))
         self.assertEqual((c["diffs"], c["unlisted"]), ([], []))
-        self.assertEqual(c["matched"], 7)
-        for mid in ("gemini-4-carbon", "gemini-4-argon", "gemini-4-neon", "gemini-4-hydrogen"):
+        self.assertEqual(c["matched"], 8)
+        for mid in ("gemini-4-carbon", "gemini-helium", "gemini-4-neon", "gemini-4-hydrogen"):
             self.assertNotIn(mid, c["absent"])
 
     def test_a_changed_priority_figure_is_reported(self):
@@ -1480,13 +1483,14 @@ class TestGooglePageReaderOnTheSavedPage(Base):
         """A tier is read from its own table only. Searching past the end of
         a section's tiers would hand one model the next model's Priority
         figures; with the Priority tables taken out, no model has any."""
-        page = self.html.replace('{% tab title="Priority" %}', '{% tab title="Removed" %}')
+        page = self.html.replace("\nPriority\n", "\nFlex\n")
+        self.assertNotEqual(page, self.html)
         rates, _ = self.read(page)
         for mid, r in rates.items():
             self.assertNotIn("fast_in", r, mid)
             for h in r.get("_history", []):
                 self.assertNotIn("fast_in", h, mid)
-        self.assertEqual(rates["gemini-2.5-flash"]["in"], 0.30)
+        self.assertEqual(rates["gemini-2.5-flash-lite"]["in"], 0.10)
 
     def test_a_text_model_new_on_the_page_is_named(self):
         """A model the page sells and the table lacks must be named, or a new
@@ -1500,17 +1504,20 @@ class TestGooglePageReaderOnTheSavedPage(Base):
         """The reader took ids from a section's deprecation notice as well as
         from the ids listed under its heading, so with Gemini 3.5 Flash-Lite's
         own section gone it read that model off the 2.5 Flash section, whose
-        notice names it, and --check-prices matched every model with nothing
+        notice named it, and --check-prices matched every model with nothing
         missing. A model is priced only by a section that lists it under its
         heading; one whose section has gone is missing, on the check and on
         the startup lookup alike."""
-        page = re.sub(r'^## Gemini 3\.5 Flash-Lite  \{% id="gemini-3\.5-flash-lite" %\}.*?(?=^## )',
-                      "", self.html, flags=re.S | re.M)
-        self.assertNotIn('{% id="gemini-3.5-flash-lite" %}', page)
-        self.assertIn("`gemini-3.5-flash-lite`", page)
+        page = re.sub(r"^## Gemini 3\.5 Flash-Lite \{.*?(?=^## )", "", self.html, flags=re.S | re.M)
+        self.assertNotIn("gemini-3.5-flash-lite", page)
+        # The notice as the page of 19 November 2026 worded it for 2.5 Flash.
+        own = "*[`gemini-2.5-flash-lite`](/docs/models/gemini-2.5-flash-lite)*\n"
+        self.assertIn(own, page)
+        page = page.replace(own, own + "\n> Requests will route to "
+                            "[`gemini-3.5-flash-lite`](/docs/models/gemini-3.5-flash-lite).\n")
         rates, unknown = self.read(page)
         self.assertNotIn("gemini-3.5-flash-lite", rates)
-        self.assertEqual(rates["gemini-2.5-flash"], GOOGLE_ON_THE_PAGE["gemini-2.5-flash"])
+        self.assertEqual(rates["gemini-2.5-flash-lite"], GOOGLE_ON_THE_PAGE["gemini-2.5-flash-lite"])
         self.assertEqual(unknown, [])
         rates, _ = self.table.page_rates(lambda url: page, tm.md_tables, want=("gemini-3.5-flash-lite",))
         self.assertNotIn("gemini-3.5-flash-lite", rates)
@@ -1557,11 +1564,11 @@ class TestGooglePageReaderOnTheSavedPage(Base):
 # retired models" at https://docs.mistral.ai/models/overview gives each
 # "Deprecation 10/31/2026, Retirement 4/30/2027, Alternative Mistral Large 4".
 #
-# The saved page, fixtures/pages/mistral_page_2026-11-02.html, is
-# https://docs.mistral.ai/inference/pricing as fetched on 2 November 2026, cut
-# down to its price blocks (Generalist, OCR, Audio and Code models) with
-# scripts, styles, icons and class attributes removed. No figure in it was
-# typed by hand.
+# The saved page, fixtures/pages/mistral_page_2026-12-19.html, is
+# https://docs.mistral.ai/inference/pricing as fetched on 19 December 2026, cut
+# down to its tables (generalist, OCR, audio, embedding, moderation and time
+# series models) with scripts, styles, icons and class attributes removed. No
+# figure in it was typed by hand.
 #
 # Mistral Large 4 (mistral-large-4), on the page since its Public Preview on 6
 # October 2026, went into the table on 2 November 2026 at the price the page
@@ -1572,20 +1579,24 @@ class TestGooglePageReaderOnTheSavedPage(Base):
 # a day approximate to the window between two captures; pricing/mistral.py
 # names them.
 
-MISTRAL_PAGE_FILE = os.path.join(FIXTURES, "pages", "mistral_page_2026-11-02.html")
+MISTRAL_PAGE_FILE = os.path.join(FIXTURES, "pages", "mistral_page_2026-12-19.html")
 
 
-# Typed from the page on 2 November 2026, not copied from the table: input,
+# Typed from the page on 19 December 2026, not copied from the table: input,
 # output and cached input, dollars per million tokens, for each model the
-# table knows that the page still prices.
+# table knows that the page still prices. "-" for cached is its input price.
 MISTRAL_ON_THE_PAGE = {
     "mistral-large-4": (0.7, 2.1, 0.07),
-    "mistral-small-2603": (0.15, 0.6, 0.015),
-    "ministral-14b-2512": (0.2, 0.2, 0.02),
-    "ministral-8b-2512": (0.15, 0.15, 0.015),
-    "ministral-3b-2512": (0.1, 0.1, 0.01),
-    "codestral-2508": (0.3, 0.9, 0.03),
+    "mistral-5-nano": (0.105, 0.3, 0.0125),
+    "mistral-5-flash": (0.21, 0.6, 0.025),
+    "mistral-small-2603": (0.15, 0.6, 0.15),
+    "ministral-14b-2512": (0.2, 0.2, 0.2),
+    "ministral-8b-2512": (0.15, 0.15, 0.15),
+    "ministral-3b-2512": (0.1, 0.1, 0.1),
+    "zai-glm-5-4": (1.4, 4.4, 0.18),
     "zai-glm-5-3": (1.4, 4.4, 0.14),
+    "zai-glm-5-3-flash": (0.15, 0.5, 0.03),
+    "deepseek-v4-1-flash-1017": (0.3, 1.2, 0.007),
 }
 
 
@@ -1611,7 +1622,10 @@ class TestMistralPageReader(Base):
 
     def test_every_current_model_is_read_off_the_saved_page(self):
         """Every model the table knows that the page still prices is read,
-        at the figures the page prints, from the one page the table names."""
+        at the figures the page prints, from the one page the table names.
+        From 25 November 2026 none was: the page had renamed its models, put
+        an empty comment between each "$" and its figure, and printed "-"
+        for some cached prices."""
         rates, unlisted = self.read()
         self.assertEqual(self.urls, [self.table.SOURCE])
         self.assertEqual(unlisted, [])
@@ -1630,23 +1644,44 @@ class TestMistralPageReader(Base):
         rates, _ = self.read()
         for model in MISTRAL_DEPRECATED:
             self.assertNotIn(model, rates)
-        names = [n for n, mid in self.table.PAGE_NAMES.items() if mid in MISTRAL_DEPRECATED]
-        self.assertEqual(sorted(names), ["Mistral Large 3", "Mistral Medium 3.5"])
-        for name in names:
+        for name in ("Mistral Large 3", "Mistral Medium 3.5"):
             self.assertNotIn(name, self.page)
 
+    def test_a_model_new_on_the_page_is_named(self):
+        """The reader looked only for the names it knew and never said what
+        else the page priced, so Mistral 5 Nano and 5 Flash would have gone
+        unflagged. Any other model priced per token is named; the three left
+        out on purpose, and models priced per page, minute or character,
+        are not."""
+        for name in self.table.LEFT_OUT | {"OCR 4.1", "Codestral Embed"}:
+            self.assertIn(name, self.page)
+        self.page = self.page.replace("Mistral 5 Nano", "Mistral 6 Pico")
+        rates, unlisted = self.read()
+        self.assertEqual(unlisted, ["Mistral 6 Pico"])
+        self.assertNotIn("mistral-5-nano", rates)
+
+    def test_a_model_printed_twice_at_different_prices_fails_the_read(self):
+        """The last of two rows for one model won without a word, so a
+        changed price above an old row still read as matching."""
+        row = self.page[self.page.index("<tr><td><a href=\"/models/mistral-large-4"):]
+        row = row[:row.index("</tr>") + len("</tr>")]
+        self.page = self.page.replace(row, row.replace("2.1", "9.9") + row)
+        self.assertIn("9.9", self.page)
+        with self.assertRaisesRegex(ValueError, "Mistral Large 4"):
+            self.read()
+
     def test_glm_5_3_is_not_read_off_the_flash_row(self):
-        """The page now lists "Z.ai GLM 5.3 Flash" above "Z.ai GLM 5.3"; a
+        """The page lists "GLM 5.3 Flash" above "GLM 5.3"; a
         reader that matched the shorter name as a prefix would price GLM 5.3
         at the Flash model's $0.15 and $0.50."""
         rates, _ = self.read()
-        self.assertIn("Z.ai GLM 5.3 Flash", self.page)
+        self.assertIn("GLM 5.3 Flash", self.page)
         self.assertAlmostEqual(rates["zai-glm-5-3"]["in"], 1.4, places=9)
         self.assertAlmostEqual(rates["zai-glm-5-3"]["out"], 4.4, places=9)
 
     def test_the_saved_page_agrees_with_the_table(self):
         """--check-prices's own comparison finds every current model
-        matching, nothing absent and the three retired models expected
+        matching, nothing absent and the four retired models expected
         missing. Before the two deprecated models went into RETIRED it
         reported them as not found on the page."""
         out = tm.compare_with_page(self.table, self.fetch)
@@ -1656,12 +1691,12 @@ class TestMistralPageReader(Base):
         self.assertEqual(out["absent"], [])
         self.assertEqual(out["unlisted"], [])
         self.assertEqual(sorted(out["retired"]),
-                         ["mistral-large-2512", "mistral-medium-3-5", "zai-glm-5-2"])
+                         ["codestral-2508", "mistral-large-2512", "mistral-medium-3-5", "zai-glm-5-2"])
         self.assertEqual(out["expected"], len(MISTRAL_ON_THE_PAGE))
         self.assertEqual(out["matched"], len(MISTRAL_ON_THE_PAGE))
 
     def test_check_prices_prints_a_full_match(self):
-        """The line a person reads: every Mistral model matches and the three
+        """The line a person reads: every Mistral model matches and the four
         retired ones are counted as kept, with no "not found" line."""
         real = dict(tm.TABLES)
         tm.TABLES.clear()
@@ -1676,14 +1711,16 @@ class TestMistralPageReader(Base):
         text = buf.getvalue()
         self.assertEqual(code, 0)
         self.assertIn(f"{len(MISTRAL_ON_THE_PAGE)} of {len(MISTRAL_ON_THE_PAGE)} models match", text)
-        self.assertIn("3 retired, kept at the last published price", text)
+        self.assertIn("4 retired, kept at the last published price", text)
         self.assertNotIn("not found on the page", text)
 
     def test_the_retirement_dates_are_mistrals(self):
         """Each RETIRED date is the retirement date Mistral states, not the
         deprecation date: the API still answers to both models until 30
-        April 2027, and GLM 5.2 retired on 31 October 2026."""
+        April 2027, GLM 5.2 retired on 31 October 2026, and Codestral goes on
+        31 December 2026."""
         self.assertEqual(self.table.RETIRED, {
+            "codestral-2508": "2026-12-31",
             "zai-glm-5-2": "2026-10-31",
             "mistral-large-2512": "2027-04-30",
             "mistral-medium-3-5": "2027-04-30",
@@ -1708,12 +1745,10 @@ class TestMistralPageReader(Base):
                     self.assertAlmostEqual(cost_of(c), inp + out, places=9)
 
 
-    def test_large_4_is_read_off_the_price_table_not_the_featured_card(self):
-        """Guards Mistral Large 4 going unread or half read. The page shows
-        it twice: first in a featured card with input and output only, then
-        in the price table with input, cached input and output. The reader
-        must find it under the page's name and take all three figures from
-        the table row, read off the saved page."""
+    def test_large_4_is_read_with_all_three_figures(self):
+        """Guards Mistral Large 4 going unread or half read: the reader must
+        find it under the page's name and take input, cached input and output
+        from its table row, read off the saved page."""
         self.assertIn("Mistral Large 4", self.page)
         self.assertEqual(self.table.PAGE_NAMES["Mistral Large 4"], "mistral-large-4")
         rates, _ = self.read()
@@ -1759,7 +1794,9 @@ class TestMistralPageReader(Base):
         unrecognised. Mistral Large 4's model card lists two API names for
         it, mistral-large-4 and mistral-large-4-0; both price at the one row
         and neither counts as a second model."""
-        self.assertEqual(self.table.ALIASES, {"mistral-large-4-0": "mistral-large-4"})
+        self.assertEqual(self.table.ALIASES, {"mistral-large-4-0": "mistral-large-4",
+                                              "mistral-5-0-nano": "mistral-5-nano",
+                                              "mistral-5-0-flash": "mistral-5-flash"})
         self.assertNotIn("mistral-large-4-0", self.table.PRICES)
         for name in ("mistral-large-4", "mistral-large-4-0"):
             with self.subTest(name=name):
@@ -1938,18 +1975,19 @@ class TestMoonshotPageReader(Base):
 # page with a faked fetch, and each rule the table models.
 #
 # The saved page, fixtures/pages/zai_page.md, is lines cut verbatim from the
-# markdown copy of https://docs.z.ai/guides/overview/pricing as fetched on 27
-# October 2026: the "Latest Models" and "Text Models" tables, and the "Other
+# markdown copy of https://docs.z.ai/guides/overview/pricing as fetched on 19
+# December 2026: the "Latest Models" and "Text Models" tables, and the "Other
 # Pricing" accordion's blockquoted "Text Models" and "Vision Models" tables.
 # Nothing in it was typed by hand.
 
 ZAI_PAGE_FILE = os.path.join(FIXTURES, "pages", "zai_page.md")
 
 
-# Typed from the page on 27 October 2026, not copied from the table:
-# input, output and cached input, dollars per million tokens. "Free" is 0,
+# Typed from the page on 27 October 2026 (GLM-5.4 on 19 December), not copied
+# from the table: input, output and cached input, dollars per million tokens. "Free" is 0,
 # and GLM-4-32B-0414-128K's "-" for cached input reads as its input price.
 ZAI_ON_THE_PAGE = {
+    "glm-5.4": (1.4, 4.4, 0.26),
     "glm-5.3": (1.4, 4.4, 0.26), "glm-5.3-flash": (0.15, 0.50, 0.03),
     "glm-5.3-flashx": (0.37, 1.25, 0.075), "glm-5.3-flashx-legal": (0.37, 1.25, 0.075),
     "glm-5.2": (1.4, 4.4, 0.26), "glm-5.1": (1.4, 4.4, 0.26), "glm-5": (1.0, 3.2, 0.2),
@@ -2019,7 +2057,7 @@ class TestZaiPageReader(Base):
         self.assertEqual(out["diffs"], [])
         self.assertEqual(out["absent"], [])
         self.assertEqual(out["unlisted"], [])
-        self.assertEqual((out["matched"], out["expected"]), (17, 17))
+        self.assertEqual((out["matched"], out["expected"]), (18, 18))
 
     def test_vision_models_are_not_read(self):
         """The accordion's "Vision Models" table has the same columns as the
@@ -2054,8 +2092,9 @@ class TestZaiPageReader(Base):
 #
 # The saved page, fixtures/pages/minimax_page.md, is lines cut verbatim from the
 # markdown copy of https://platform.minimax.io/docs/pricing/overview as fetched
-# on 2 November 2026: the whole "LLM" section (the untabbed MiniMax-M3.1-Flash
-# table and the "Standard" and "Priority" tabs for MiniMax-M3), the "Video"
+# on 19 December 2026: the whole "LLM" section (the "Official Models" and
+# "Third-Party Models" tables, and the "Standard" and "Priority" tabs for
+# MiniMax-M3 in the "Legacy Models" accordion), the "Video"
 # heading, and the "Context-IR" table under it, which is priced per million
 # tokens but is not a text model. Nothing in it was typed by hand.
 #
@@ -2066,10 +2105,12 @@ class TestZaiPageReader(Base):
 MINIMAX_PAGE_FILE = os.path.join(FIXTURES, "pages", "minimax_page.md")
 
 
-# Typed from the page on 2 November 2026, not copied from the table: the
-# charged figures, dollars per million tokens (the struck list prices are not
-# what is charged).
+# Typed from the page on 2 November 2026 (the M4 models on 19 December), not
+# copied from the table: the charged figures, dollars per million tokens (the
+# struck list prices are not what is charged).
 MINIMAX_ON_THE_PAGE = {
+    "MiniMax-M4": {"in": 0.80, "out": 3.10, "cached": 0.05},
+    "MiniMax-M4-Highspeed": {"in": 1.60, "out": 6.20, "cached": 0.10},
     "MiniMax-M3.1-Flash": {"in": 0.15, "out": 0.60, "cached": 0.015},
     "MiniMax-M3": {"in": 0.30, "out": 1.20, "cached": 0.06,
                    "long_in": 0.60, "long_out": 2.40, "long_cached": 0.12, "long_over": 512_000,
@@ -2110,8 +2151,9 @@ class TestMiniMaxPageReader(MiniMaxBase):
         return minimax.page_rates(self.fetch, tm.md_tables)
 
     def test_every_model_is_read_off_the_saved_page(self):
-        """Both text models are read from the markdown copy at the figures
-        the page charges, with MiniMax-M3's over-512k row as its long_
+        """Every text model of MiniMax's own is read from the markdown copy at
+        the figures the page charges, not those of its US hosting row, and
+        no other maker's model is, with MiniMax-M3's over-512k row as its long_
         figures and its Priority tab's two rows as its fast_ and fast_long_
         figures, each as printed, and none is named as missing from the
         table."""
@@ -2146,7 +2188,7 @@ class TestMiniMaxPageReader(MiniMaxBase):
         must still come back as a difference (the table's figure None), so
         the check fails rather than pass a figure it never compared; the
         reader once checked them against its own copy of the engine's
-        arithmetic instead. Once the fields exist, this is 2 of 2 with no
+        arithmetic instead. Once the fields exist, this is 4 of 4 with no
         difference at all."""
         out = tm.compare_with_page(minimax, self.fetch)
         exp = tm.expected_rates(minimax.PRICES["MiniMax-M3"][-1], minimax)
@@ -2157,7 +2199,7 @@ class TestMiniMaxPageReader(MiniMaxBase):
                                         for f in sorted(pending)])
         self.assertEqual(out["absent"], [])
         self.assertEqual(out["unlisted"], [])
-        self.assertEqual((out["matched"], out["expected"]), (2 - bool(pending), 2))
+        self.assertEqual((out["matched"], out["expected"]), (4 - bool(pending), 4))
 
     def test_only_the_llm_section_is_read(self):
         """MiniMax-H3-Context-IR sits under Video with per-million-token
@@ -2194,7 +2236,7 @@ class TestMiniMaxPageReader(MiniMaxBase):
                 self.assertIn(field, [f for m, f, _, _ in out["diffs"] if m == "MiniMax-M3"])
                 got = next(v for m, f, _, v in out["diffs"] if (m, f) == ("MiniMax-M3", field))
                 self.assertAlmostEqual(got, value, places=9)
-                self.assertEqual(out["matched"], 1)
+                self.assertEqual(out["matched"], 3)
                 self.page = self.page.replace(new, old)
 
     def test_a_lost_priority_tab_long_row_or_cache_column_is_named(self):
@@ -2212,11 +2254,11 @@ class TestMiniMaxPageReader(MiniMaxBase):
         fast = "fast_cached, fast_in, fast_long_cached, fast_long_in, fast_long_out, fast_out"
         start = self.page.index("> [tab] Priority")
         end = self.page.index("\n", self.page.index("~~\\$7.20~~", start)) + 1
-        flash = ("| **Model** | **Input** \\$ / M tokens | **Output** \\$ / M tokens |\n"
-                 "| :- | :-: | :-: |\n"
-                 "| **MiniMax-M3.1-Flash** | \\$0.15 | \\$0.60 |\n")
         flash_at = self.page.index("| **Model**")
         flash_end = self.page.index("\n", self.page.index("\\$0.015 |")) + 1
+        # The Official Models table without its last column, the cache price.
+        no_cache = "".join(line.rsplit("|", 2)[0] + "|\n"
+                           for line in self.page[flash_at:flash_end].splitlines())
         long_row = self.page.index("> | **MiniMax-M3** > 512k input tokens\\*")
         long_end = self.page.index("\n", long_row) + 1
         cases = {
@@ -2227,7 +2269,7 @@ class TestMiniMaxPageReader(MiniMaxBase):
             "no over-512k row": (self.page[:long_row] + self.page[long_end:],
                                  "MiniMax-M3 (not on the page: long_cached, long_in, long_out,"
                                  " long_over)"),
-            "no cache column": (self.page[:flash_at] + flash + self.page[flash_end:],
+            "no cache column": (self.page[:flash_at] + no_cache + self.page[flash_end:],
                                 "MiniMax-M3.1-Flash (not on the page: cached)"),
         }
         saved = self.page
@@ -2239,7 +2281,7 @@ class TestMiniMaxPageReader(MiniMaxBase):
                     minimax.page_rates(self.fetch, tm.md_tables)
                 self.assertIn(named, str(raised.exception))
                 rates, unlisted = minimax.page_rates(self.fetch, tm.md_tables,
-                                                     want=("MiniMax-M4",))
+                                                     want=("MiniMax-M9",))
                 self.assertEqual(unlisted, [])
                 self.assertEqual(sorted(rates), sorted(MINIMAX_ON_THE_PAGE))
                 out = tm.compare_with_page(minimax, self.fetch)
@@ -2270,7 +2312,7 @@ class TestMiniMaxPageReader(MiniMaxBase):
             self.read(page)
         self.assertIn("MiniMax-M3 (more than one prompt-length threshold)",
                       str(raised.exception))
-        rates, unlisted = minimax.page_rates(self.fetch, tm.md_tables, want=("MiniMax-M4",))
+        rates, unlisted = minimax.page_rates(self.fetch, tm.md_tables, want=("MiniMax-M9",))
         self.assertNotIn("MiniMax-M3", rates)
         self.assertEqual(unlisted, [])
 
