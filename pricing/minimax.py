@@ -7,19 +7,27 @@ from the page's markdown form (the same URL with .md), saved on 2 November
 use, so this file needs no PAGE_NAMES. The page prints no effective date for
 any rate.
 
+On 19 December 2026 the page was read again in full (28,963 bytes). It had
+been laid out anew: an "Official Models" table, a "Third-Party Models" table,
+and MiniMax-M3's two tabs inside a "Legacy Models" accordion. Every figure
+already here was unchanged. MiniMax-M4 and MiniMax-M4-Highspeed were new; the
+archive copy of 30 November 2026 does not list M4 and that of 3 December,
+16:53 UTC, does.
+
 **Published, not measured.** Nobody has yet compared these with a real
 MiniMax bill. Please do, and open an issue either way.
 
-The section has three tables, all with the columns Model, Input, Output and
-"Prompt caching Read", in dollars per million tokens: an untabbed one for
-MiniMax-M3.1-Flash, and two tabs, "Standard" and "Priority", for MiniMax-M3,
-each with a row up to 512k input tokens and a row over it.
+The tables read have the columns Model, Input, Output and "Prompt caching
+Read", in dollars per million tokens: "Official Models" for MiniMax-M4,
+MiniMax-M4-Highspeed and MiniMax-M3.1-Flash, and two tabs, "Standard" and
+"Priority", for MiniMax-M3, each with a row up to 512k input tokens and a row
+over it.
 
 Rules taken from the page and modelled here:
 
-  - A cache hit bills at the page's "Prompt caching Read" figure: $0.015 for
-    MiniMax-M3.1-Flash (0.1 of input) and $0.06 for MiniMax-M3 (0.2 of
-    input).
+  - A cache hit bills at the page's "Prompt caching Read" figure: $0.05 for
+    MiniMax-M4 and $0.10 for MiniMax-M4-Highspeed (0.0625 of input), $0.015
+    for MiniMax-M3.1-Flash (0.1) and $0.06 for MiniMax-M3 (0.2).
   - No cache write charge. The page prints no write price, and the prompt
     caching guide says new input tokens bill at the standard input price,
     so a write is priced as ordinary input, the table's default of 1.0.
@@ -27,7 +35,7 @@ Rules taken from the page and modelled here:
     pays twice every rate ($0.60 in, $2.40 out, $0.12 a cache hit, against
     $0.30, $1.20 and $0.06), for the whole request, cache hits included.
     MiniMax writes its 1M context window as 1,000,000 tokens, so 512k is
-    read as 512,000. MiniMax-M3.1-Flash has one flat price.
+    read as 512,000. The other models have one flat price each.
   - MiniMax-M3's "Priority" tab (service_tier "priority", "1.5x standard")
     is its `fast` price, as Codex's priority tier is: $0.45 in and $1.80
     out. Its cache hit ($0.09) and its over-512k row ($0.90, $3.60, $0.18)
@@ -56,8 +64,15 @@ What the engine cannot express, and the choice made:
 What the page and the maker's guides say and this table deliberately leaves
 out:
 
-  - A Priority price for MiniMax-M3.1-Flash. The page prints no Priority row
-    for it, so a call recorded as priority prices at its standard rate. The
+  - US hosting of MiniMax-M4 and MiniMax-M4-Highspeed "by partners", at 1.5
+    times these rates. It is the same model id on another endpoint
+    (api-us.minimax.io), which no log records, so such a call is
+    understated.
+  - The "Third-Party Models" table, DeepSeek-Flash at peak and off-peak
+    rates: another maker's model resold by MiniMax.
+  - A Priority price for any model but MiniMax-M3. The page prints no
+    Priority row for one, so a call recorded as priority prices at its
+    standard rate. The
     footnote's "1.5x standard" is not applied to a row the page does not
     print.
   - Caching applies only to calls of 512 or more input tokens (the caching
@@ -78,12 +93,13 @@ out:
     them. A call to one goes to the startup lookup, which tries this page
     (no row) and then LiteLLM's list, and a figure found there is labelled
     as looked up. With no looked-up price, the engine prices the call at
-    FALLBACK_MODEL, MiniMax-M3, and flags it as unrecognised in every
+    FALLBACK_MODEL, MiniMax-M4, and flags it as unrecognised in every
     report; that charge is a stand-in, not MiniMax's price for the model.
 
-FALLBACK_MODEL is MiniMax-M3, the dearer of the two models at the standard
-rate. It is a choice for an id the table does not know, flagged in every
-report, not a figure off the page.
+FALLBACK_MODEL is MiniMax-M4, the flagship; until 19 December 2026 it was
+MiniMax-M3, the dearer of the two models then listed. It is a choice for an
+id the table does not know, flagged in every report, not a figure off the
+page.
 """
 
 import re
@@ -94,7 +110,7 @@ PROVIDER = "minimax"
 NAME = "MiniMax"
 SOURCE = "https://platform.minimax.io/docs/pricing/overview"
 SOURCE_MD = "https://platform.minimax.io/docs/pricing/overview.md"
-VERIFIED_ON = "2026-11-02"
+VERIFIED_ON = "2026-12-19"
 MEASURED = False
 
 CACHE_WRITE_5M_MULT = 1.0
@@ -106,6 +122,10 @@ SNAPSHOT = r"(?!)"
 LONG_OVER = 512_000
 
 PRICES = {
+    "MiniMax-M4": [{"from": "", "in": 0.80, "out": 3.10, "cache_read_mult": 0.05 / 0.80,
+                    "fast": None}],
+    "MiniMax-M4-Highspeed": [{"from": "", "in": 1.60, "out": 6.20, "cache_read_mult": 0.10 / 1.60,
+                              "fast": None}],
     "MiniMax-M3.1-Flash": [{"from": "", "in": 0.15, "out": 0.60, "cache_read_mult": 0.015 / 0.15,
                             "fast": None}],
     "MiniMax-M3": [{"from": "", "in": 0.30, "out": 1.20, "cache_read_mult": 0.06 / 0.30,
@@ -113,12 +133,11 @@ PRICES = {
                     "long": {"over": LONG_OVER, "in": 2.0, "out": 2.0}}],
 }
 
-# The dearer of the two at the standard rate.
-FALLBACK_MODEL = "MiniMax-M3"
+FALLBACK_MODEL = "MiniMax-M4"
 
 # The page's column titles, less their "$ / M tokens", as page_rates() names.
 COLUMNS = {"input": "in", "output": "out", "prompt caching read": "cached"}
-# The LLM section's tabs: none (MiniMax-M3.1-Flash), Standard and Priority.
+# The LLM section's tabs: none (the Official Models table), Standard and Priority.
 TABS = {"": "standard", "standard": "standard", "priority": "fast"}
 
 _QUOTE = re.compile(r"^(?:\s*>\s?)+")
@@ -191,7 +210,7 @@ def page_rates(fetch, tables, want=None):
     does not stop the lookup reading a new model."""
     found, seen, problems = {}, [], []
     for title, header, rows in tables(_llm_text(fetch(SOURCE_MD))):
-        if title == "LLM":
+        if title == "Official Models":
             tab = ""
         elif title.startswith("LLM [tab] "):
             tab = title[len("LLM [tab] "):].strip().lower()

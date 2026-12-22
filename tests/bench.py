@@ -27,7 +27,8 @@ run is the machine doing something else as well:
                being short enough for the machine's noise to show)
   first run    --summary-json with no ledger and no caches yet
   refresh      --summary-json again, after one session has made one more call:
-               what the menu bar does every 90 seconds
+               what the menu bar does every 90 seconds. The first one counts
+               everything and saves the settled tally, so this needs two runs
   report       the terminal report
   dashboard    --html, written and not opened
   status line  statusline.py for the longest session, its today figure cached

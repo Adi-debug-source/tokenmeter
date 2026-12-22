@@ -92,10 +92,11 @@ class Pages(Base):
         with open(tm.PRICE_CACHE) as f:
             return json.load(f)[tm.DAILY_CHECK_KEY][provider]
 
-    def note(self, provider="alpha"):
+    def note(self, provider="alpha", used=("alpha-big",)):
         tm._PRICE_STATE["loaded"] = False
         name = tm.TABLES[provider].NAME
-        found = [n for n in tm.report_notes({"provider": {provider: {}}}, []) if name in n[1]]
+        groups = {"provider": {provider: {}}, "provider_model": {(provider, model): {} for model in used}}
+        found = [n for n in tm.report_notes(groups, []) if name in n[1]]
         self.assertEqual(len(found), 1, found)
         return found[0]
 
@@ -194,7 +195,7 @@ class TestCheckPricesOutput(Pages):
         check exited 0, said "Everything matches" and recorded the day as
         matched, so a table the reader could no longer see passed quietly.
         It now exits 1 and the day is recorded as differing for that model,
-        which the note warns about; the retired alpha-old, also missing,
+        which the note warns whoever used it about; the retired alpha-old, also missing,
         still passes (test_a_clean_check_exits_0_with_its_closing_line)."""
         for key in ("beta", "gamma", "delta", "omega"):
             del tm.TABLES[key]
@@ -205,7 +206,7 @@ class TestCheckPricesOutput(Pages):
         self.assertNotIn("Everything matches", out)
         state = self.state()
         self.assertEqual((state["matched"], state["differs"]), ("", ["alpha-small"]))
-        level, text = self.note()
+        level, text = self.note(used=("alpha-small",))
         self.assertEqual(level, "warn")
         self.assertIn("alpha-small", text)
 
@@ -418,6 +419,22 @@ class TestTheNote(Pages):
                                "run --check-prices")
         self.assertNotIn("matched", text)
 
+    def test_a_difference_in_a_model_nobody_here_used_does_not_warn(self):
+        """Z.ai's page listed GLM-5.4 from 2 December 2026, and the menu bar
+        of someone who had only ever called GLM-5.3-Flash showed '1 Note
+        Needs Attention' from the next day. The note still says what the
+        page lists; it warns, with that model first, once one is used."""
+        self.check(page({"alpha-big": {"in": 3, "out": 15, "cached": 0.3}},
+                        unlisted=["alpha-new", "alpha-a", "alpha-b", "alpha-c"]))
+        level, text = self.note()
+        self.assertEqual(level, "info")
+        self.assertIn("the live page lists alpha-a, alpha-b, alpha-c and 1 more, which the table lacks", text)
+        self.assertEqual([n["attention"] for n in tm.menu_notes([(level, text)], 0)], [False])
+        level, text = self.note(used=("alpha-big", "alpha-new"))
+        self.assertEqual(level, "warn")
+        self.assertIn("the live page lists alpha-new, alpha-a, alpha-b and 1 more", text)
+        self.assertEqual([n["attention"] for n in tm.menu_notes([(level, text)], 0)], [True])
+
     def check_tomorrow(self, text):
         """A check on the next day: the last one's date moved back a day."""
         with open(tm.PRICE_CACHE) as f:
@@ -452,6 +469,17 @@ class TestTheNote(Pages):
         self.assertTrue(text.startswith(self.base()), text)
         self.assertEqual(text, f"{self.base()}; live page last matched {pretty(last)}, but could "
                                f"not be read since {pretty(since)}; run --check-prices")
+
+    def test_an_unreadable_page_warns_whatever_it_listed_before(self):
+        """The differences of the last good read are kept through failures.
+        With one in a model nobody here used, the note stopped at that, as
+        information, and never said the page had since been unreadable."""
+        since = TODAY - dt.timedelta(days=20)
+        self.save_state(tried=TODAY.isoformat(), unlisted=["alpha-new"], differs_since=since.isoformat(),
+                        failures=20, failing_since=since.isoformat(), error="OSError: timed out")
+        self.assertEqual(self.note(), ("warn", f"{self.base()}; since {pretty(since)} the live page lists "
+                                               "alpha-new, which the table lacks; live page could not be read "
+                                               f"since {pretty(since)}; run --check-prices"))
 
     def test_two_failures_on_one_day_count_once(self):
         """The threshold counts days, not attempts: a failed daily read and a

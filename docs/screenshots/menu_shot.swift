@@ -2,7 +2,8 @@
 // demo history that make_demo.py writes:
 //
 //   swift docs/screenshots/menu_shot.swift <demo folder> <output.png>
-//       [--mode today|week|month|all] [--currency CODE] [--tokens on|off] [--open TITLE ...]
+//       [--mode today|week|month|all] [--currency CODE] [--tokens on|off] [--plan 'AMOUNT CODE']
+//       [--open TITLE ...]
 //
 // It builds nothing and installs nothing. It starts the app built beside its
 // source, costbar/costbar, with the demo's environment (env.sh, which
@@ -12,8 +13,9 @@
 // process id, and makes the file plain sRGB with shoot.py --plain.
 //
 // The settings come in on the command line, in the argument domain, which
-// the app reads before its saved settings and never writes: Show Tokens on
-// and US dollars unless told otherwise, the README's picture. So the
+// the app reads before its saved settings and never writes: Show Tokens on,
+// US dollars and an invented plan of $30 a month unless told otherwise, the
+// README's picture. So the
 // installed app's settings are never touched, and only the demo's menu is
 // ever captured, never the menu bar with a real figure in it.
 //
@@ -65,20 +67,25 @@ func run(_ tool: String, _ arguments: [String]) {
 }
 
 let usage = "Usage: swift docs/screenshots/menu_shot.swift <demo folder> <output.png> "
-    + "[--mode today|week|month|all] [--currency CODE] [--tokens on|off] [--open TITLE ...]"
+    + "[--mode today|week|month|all] [--currency CODE] [--tokens on|off] [--plan 'AMOUNT CODE'] [--open TITLE ...]"
 var positional: [String] = []
-var settings = ["mode": "today", "currency": "USD", "showTokens": "YES"]
+var settings = ["mode": "today", "currency": "USD", "showTokens": "YES", "plan": "30 USD"]
 var submenus: [String] = []
 var rest = CommandLine.arguments.dropFirst()
 while let word = rest.popFirst() {
     switch word {
-    case "--mode", "--currency", "--tokens", "--open":
+    case "--mode", "--currency", "--tokens", "--plan", "--open":
         guard let value = rest.popFirst() else { fail(usage) }
         if word == "--open" {
             submenus.append(value)
         } else if word == "--mode" {
             guard ["today", "week", "month", "all"].contains(value) else { fail(usage) }
             settings["mode"] = value
+        } else if word == "--plan" {
+            // As the app wants it; anything else it takes for no plan.
+            let wanted = #"^\d{1,6}(\.\d{1,2})? [A-Z]{3}$"#
+            guard value.range(of: wanted, options: .regularExpression) != nil else { fail(usage) }
+            settings["plan"] = value
         } else if word == "--currency" {
             settings["currency"] = value.uppercased()
         } else {
@@ -211,13 +218,13 @@ func waitForMenus(_ count: Int, of demo: Process) -> [(drawn: Window, menu: Wind
     for _ in 0..<60 {
         usleep(250_000)
         guard demo.isRunning else { fail("The demo copy did not stay running.") }
+        guard menus(of: demo.processIdentifier).count >= count else { continue }
+        usleep(600_000)
+        // Closed again meanwhile, by a click or an app coming to the front.
         let open = menus(of: demo.processIdentifier)
-        if open.count >= count {
-            usleep(600_000)
-            return menus(of: demo.processIdentifier)
-        }
+        if open.count >= count { return open }
     }
-    fail(count == 1 ? "The demo's menu did not open." : "The submenu did not open.")
+    fail(count == 1 ? "The demo's menu did not open, or did not stay open." : "The submenu did not open.")
 }
 
 let demo = Process()
