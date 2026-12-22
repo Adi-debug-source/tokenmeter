@@ -42,7 +42,9 @@ class TestAnthropicPublishedRates(Base):
     tokens, 5m cache writes, 1h cache writes, Cache hits and refreshes, and
     Output tokens, each in dollars per million tokens ("MTok"). Claude Fable
     5.2 and Claude Mythos 5.2 were typed from the same address on 19 November
-    2026 at 00:09 UTC (55,859 bytes).
+    2026 at 00:09 UTC (55,859 bytes), and Claude Opus 5.6 (claude-opus-5-6)
+    and Claude Sonnet 5.6 (claude-sonnet-5-6) on 22 December 2026 (40,962
+    bytes), when Claude Sonnet 4.5 was marked retired too.
 
     The page names models by display name; the table id for each:
     Claude Fable 5.2 claude-fable-5-2, Claude Mythos 5.2 claude-mythos-5-2,
@@ -97,6 +99,7 @@ class TestAnthropicPublishedRates(Base):
         "claude-mythos-5-1": (10, 50, 0.25),
         "claude-fable-5": (10, 50, 1),
         "claude-mythos-5": (10, 50, 1),
+        "claude-opus-5-6": (4, 20, 0.20),
         "claude-opus-5-5": (4, 20, 0.20),
         "claude-opus-5": (5, 25, 0.50),
         "claude-opus-4-8": (5, 25, 0.50),
@@ -105,6 +108,7 @@ class TestAnthropicPublishedRates(Base):
         "claude-opus-4-5": (5, 25, 0.50),
         "claude-opus-4-1": (15, 75, 1.50),
         "claude-opus-4": (15, 75, 1.50),
+        "claude-sonnet-5-6": (2, 10, 0.10),
         "claude-sonnet-5-5": (2, 10, 0.10),
         "claude-sonnet-5": (2, 10, 0.20),
         "claude-sonnet-4-6": (3, 15, 0.30),
@@ -132,6 +136,7 @@ class TestAnthropicPublishedRates(Base):
         "claude-mythos-5-1": (12.50, 20),
         "claude-fable-5": (12.50, 20),
         "claude-mythos-5": (12.50, 20),
+        "claude-opus-5-6": (5, 8),
         "claude-opus-5-5": (5, 8),
         "claude-opus-5": (6.25, 10),
         "claude-opus-4-8": (6.25, 10),
@@ -140,6 +145,7 @@ class TestAnthropicPublishedRates(Base):
         "claude-opus-4-5": (6.25, 10),
         "claude-opus-4-1": (18.75, 30),
         "claude-opus-4": (18.75, 30),
+        "claude-sonnet-5-6": (2.50, 4),
         "claude-sonnet-5-5": (2.50, 4),
         "claude-sonnet-5": (2.50, 4),
         "claude-sonnet-4-6": (3.75, 6),
@@ -251,8 +257,8 @@ class TestAnthropicPublishedRates(Base):
         two request sizes."""
         flat = ("claude-fable-5-2", "claude-mythos-5-2",
                 "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5", "claude-mythos-5",
-                "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
-                "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6")
+                "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
+                "claude-opus-4-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6")
         for model in flat:
             inp, out, hit = self.OFFICIAL[model]
             for size in (9_000, 900_000):
@@ -266,10 +272,12 @@ class TestAnthropicPublishedRates(Base):
     def test_fast_mode_rates(self):
         """Guards the "Fast mode pricing" table: Claude Fable 5.2 and Claude
         Mythos 5.2 $16 in and $80 out; Claude Opus 5.5 $8 and $40; "Claude
-        Opus 5 / Claude Opus 4.8" $10 and $50. The page offers fast mode for
-        those five models only, so every other row has none."""
+        Opus 5 / Claude Opus 4.8" $10 and $50; and, on 22 December 2026,
+        Claude Opus 5.6 $8 and $40. Opus 4.8's was removed on 30 November
+        2026, and its pair stays for the calls made before. No other model
+        has been given one here."""
         fast = {"claude-fable-5-2": (16, 80), "claude-mythos-5-2": (16, 80),
-                "claude-opus-5-5": (8, 40), "claude-opus-5": (10, 50),
+                "claude-opus-5-6": (8, 40), "claude-opus-5-5": (8, 40), "claude-opus-5": (10, 50),
                 "claude-opus-4-8": (10, 50)}
         for model in self.OFFICIAL:
             with self.subTest(model=model):
@@ -369,6 +377,8 @@ class TestOpenAIPublishedRates(Base):
     from the same address fetched on 19 December 2026 (HTTP 200, 28,205
     bytes): the Flagship Standard and Fast tables and the Specialized models'
     two tabs. So is gpt-5.6-sol's price from 1 December, in its own test.
+    gpt-6.2-cyber and gpt-6.3-astra-law are from it on 22 December 2026
+    (28,807 bytes).
 
     Retired models, each from the copy of the maker's page cited beside it:
       https://web.archive.org/web/20260730195107/https://developers.openai.com/api/docs/pricing
@@ -391,6 +401,8 @@ class TestOpenAIPublishedRates(Base):
     """
 
     OFFICIAL = {
+        # 22 December 2026, Specialized models, Standard tab.
+        "gpt-6.2-cyber": (40.00, 200.00, 2.00), "gpt-6.3-astra-law": (8.00, 40.00, 0.40),
         # 19 December 2026: Flagship, then Healthcare model configurations.
         "gpt-6.3-astra": (8.00, 40.00, 0.40),
         "gpt-6.3-astra-healthcare": (8.00, 40.00, 0.40),
@@ -504,6 +516,7 @@ class TestOpenAIPublishedRates(Base):
     # the Life sciences table of 2 November 2026, before its cut; the
     # Specialized tab's $12.50 and $25 are pinned in its own test below.
     WRITES = {
+        "gpt-6.2-cyber": (50.00, 100.00), "gpt-6.3-astra-law": (10.00, 20.00),
         "gpt-6.3-astra": (10.00, 20.00), "gpt-6.3-astra-healthcare": (10.00, 20.00),
         "gpt-6.2-astra-healthcare": (10.00, 20.00), "gpt-6.2-sol-healthcare": (2.50, 5.00),
         "gpt-6.1-terra-healthcare": (1.25, 2.50), "gpt-6-luna-healthcare": (0.125, 0.25),
@@ -529,6 +542,8 @@ class TestOpenAIPublishedRates(Base):
     # Long context, "Long context: >272K input tokens": (input, output,
     # cached input, 30m write, 12h write). None where the page prints "-".
     LONG = {
+        "gpt-6.2-cyber": (80.00, 300.00, 4.00, 100.00, 200.00),
+        "gpt-6.3-astra-law": (16.00, 60.00, 0.80, 20.00, 40.00),
         "gpt-6.3-astra": (16.00, 60.00, 0.80, 20.00, 40.00),
         "gpt-6.3-astra-healthcare": (16.00, 60.00, 0.80, 20.00, 40.00),
         "gpt-6.2-astra-healthcare": (16.00, 60.00, 0.80, 20.00, 40.00),
@@ -609,7 +624,7 @@ class TestOpenAIPublishedRates(Base):
         """Guards against an OpenAI rate typed wrongly into pricing/openai.py,
         a model on the page or in the archive missing from the table, or a
         table row no reading accounts for: the table must hold exactly these
-        85 ids (42 current, 43 retired), each at the Standard input, output
+        87 ids (44 current, 43 retired), each at the Standard input, output
         and cached input price on the day the page was read."""
         self.assertEqual(set(tm.TABLES["openai"].PRICES), set(self.OFFICIAL),
                          "openai table and the page's model list differ")
@@ -1602,6 +1617,7 @@ class TestMoonshotPublishedRates(Base):
     """
 
     OFFICIAL = {
+        "kimi-k3.2-flash": (0.30, 1.20, 0.006),  # 22 December 2026
         "kimi-k3.1-pro": (2.00, 10.00, 0.20),
         "kimi-k3.1-pro-highspeed": (4.00, 20.00, 0.20),
         "kimi-k3": (3.00, 15.00, 0.30),
@@ -1612,20 +1628,21 @@ class TestMoonshotPublishedRates(Base):
     # The K3 series table's "Prompt caching" columns "5m writes" and
     # "1h writes", dollars per million. The K2 series table has no write column.
     CACHE_WRITES = {
+        "kimi-k3.2-flash": (0.30, 0.60),
         "kimi-k3.1-pro": (2.00, 4.00),
         "kimi-k3.1-pro-highspeed": (4.00, 8.00),
         "kimi-k3": (3.00, 6.00),
     }
     # "All K3 series models support a 1,048,576-token context window."
     # "All K2 series models support a 262,144-token context window."
-    WINDOW = {"kimi-k3.1-pro": 1_048_576, "kimi-k3.1-pro-highspeed": 1_048_576,
+    WINDOW = {"kimi-k3.2-flash": 1_048_576, "kimi-k3.1-pro": 1_048_576, "kimi-k3.1-pro-highspeed": 1_048_576,
               "kimi-k3": 1_048_576, "kimi-k2.7-code": 262_144,
               "kimi-k2.7-code-highspeed": 262_144, "kimi-k2.6": 262_144}
 
     def test_every_rate_matches_the_pricing_page(self):
         """Guards against a Moonshot rate typed wrongly into pricing/moonshot.py,
         a model on the page missing from the table, or a table row the page
-        does not list: the table must hold exactly the page's six ids, each at
+        does not list: the table must hold exactly the page's seven ids, each at
         the page's Input, Output and Cached Input."""
         self.assertEqual(set(tm.TABLES["moonshot"].PRICES), set(self.OFFICIAL),
                          "moonshot table and the page's model list differ")

@@ -323,7 +323,9 @@ Standard
 
 | Category | Model | Input | Output | Cached input | 30m write | 12h write |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="cyber-models"></a>Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-6-cyber (short context) | $20.00 | $100.00 | $2.00 | $25.00 | $50.00 |
+| <a id="cyber-models"></a>Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-6.2-cyber (short context) | $40.00 | $200.00 | $2.00 | $50.00 | $100.00 |
+| Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-6.2-cyber (long context) | $80.00 | $300.00 | $4.00 | $100.00 | $200.00 |
+| Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-6-cyber (short context) | $20.00 | $100.00 | $2.00 | $25.00 | $50.00 |
 | Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-6-cyber (long context) | $40.00 | $150.00 | $4.00 | $50.00 | $100.00 |
 | Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-5.6-cyber (short context) | $12.50 | $75.00 | $1.25 | $15.625 | $31.25 |
 | Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-5.6-cyber (long context) | - | - | - | - | - |
@@ -335,7 +337,9 @@ Standard
 | Life Sciences — Trusted Access: [Rosalind](https://help.openai.com/en/articles/20001193-gpt-rosalind-for-life-sciences-research) | gpt-rosalind-research (long context) | - | - | - | - | - |
 | Life Sciences — Trusted Access: [Rosalind](https://help.openai.com/en/articles/20001193-gpt-rosalind-for-life-sciences-research) | gpt-rosalind-discovery (short context) | $5.00 | $25.00 | $0.50 | - | - |
 | Life Sciences — Trusted Access: [Rosalind](https://help.openai.com/en/articles/20001193-gpt-rosalind-for-life-sciences-research) | gpt-rosalind-discovery (long context) | - | - | - | - | - |
-| <a id="legal-model-configurations"></a>Legal model configurations | gpt-6.2-astra-law (short context) | $8.00 | $40.00 | $0.40 | $10.00 | $20.00 |
+| <a id="legal-model-configurations"></a>Legal model configurations | gpt-6.3-astra-law (short context) | $8.00 | $40.00 | $0.40 | $10.00 | $20.00 |
+| Legal model configurations | gpt-6.3-astra-law (long context) | $16.00 | $60.00 | $0.80 | $20.00 | $40.00 |
+| Legal model configurations | gpt-6.2-astra-law (short context) | $8.00 | $40.00 | $0.40 | $10.00 | $20.00 |
 | Legal model configurations | gpt-6.2-astra-law (long context) | $16.00 | $60.00 | $0.80 | $20.00 | $40.00 |
 | Legal model configurations | gpt-6-astra-law (short context) | $10.00 | $50.00 | $1.00 | - | - |
 | Legal model configurations | gpt-6-astra-law (long context) | $20.00 | $75.00 | $2.00 | - | - |
@@ -361,7 +365,7 @@ Standard
 | Embedding | text-embedding-ada-002 | $0.10 | - | - | - | - |
 | Moderation | omni-moderation-latest | Free | - | - | - | - |
 
-For GPT-6 Astra for Law, GPT-6.2 Astra for Law, GPT-6 Rosalind, and the Healthcare model configurations listed here, promotional pricing is available at least through December 31, 2026. Regional processing (data residency) endpoints are charged a 10% uplift for models released on or after March 5, 2026. For standalone FedRAMP endpoints, GPT-6 Rosalind rates are 10% above the corresponding global rates.
+For GPT-6.3 Astra for Law, promotional pricing is available through March 31, 2027. For GPT-6 Astra for Law, GPT-6.2 Astra for Law, GPT-6 Rosalind, and the Healthcare model configurations listed here, promotional pricing is available at least through December 31, 2026. Regional processing (data residency) endpoints are charged a 10% uplift for models released on or after March 5, 2026. For standalone FedRAMP endpoints, GPT-6 Rosalind rates are 10% above the corresponding global rates.
 
 Fast
 

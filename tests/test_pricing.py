@@ -274,8 +274,8 @@ class TestAnthropicRules(Base):
         whose write and hit are not the table's default multiples, are
         reproduced exactly."""
         table = self.table()
-        self.assertEqual(len(table.RETIRED), 11)
-        later = dt.datetime(2026, 10, 27, 12, tzinfo=dt.timezone.utc)
+        self.assertEqual(len(table.RETIRED), 12)
+        later = dt.datetime(2026, 12, 22, 12, tzinfo=dt.timezone.utc)
         for model, day in table.RETIRED.items():
             with self.subTest(model=model):
                 self.assertIn(model, table.PRICES)

@@ -524,7 +524,7 @@ class TestCheckPrices(Base):
         before = json.dumps(tm.PRICES, sort_keys=True, default=str)
         code, out = self.run_check(lambda url: self.anthropic_page())
         self.assertEqual(code, 0)
-        self.assertIn("21 of 21", out)
+        self.assertIn("23 of 23", out)
         self.assertNotIn("not in the table", out)
         self.assertEqual(before, json.dumps(tm.PRICES, sort_keys=True, default=str))
 
@@ -577,13 +577,13 @@ class TestCheckPrices(Base):
         price the table still charges is checked by hand, and the check
         fails: it used to exit 0 and say "Everything matches", so a table
         the reader could no longer see passed quietly. The model was Haiku
-        3.5 until the table marked it retired on 27 October 2026; Sonnet 4.5
-        is current, and the first assertion says so if that changes."""
-        self.assertNotIn("claude-sonnet-4-5", tm._anthropic.RETIRED)
+        3.5 until the table marked it retired on 27 October 2026, then Sonnet
+        4.5 until 22 December; Sonnet 4.6 is current, and the first assertion says so if that changes."""
+        self.assertNotIn("claude-sonnet-4-6", tm._anthropic.RETIRED)
         page = "".join(l for l in self.anthropic_page().splitlines(True)
-                       if "| Claude Sonnet 4.5 |" not in l)
+                       if "| Claude Sonnet 4.6 |" not in l)
         code, out = self.run_check(lambda url: page)
-        self.assertIn("not found on the page: claude-sonnet-4-5", out)
+        self.assertIn("not found on the page: claude-sonnet-4-6", out)
         self.assertEqual(code, 1)
         self.assertNotIn("Everything matches", out)
 
@@ -888,21 +888,24 @@ class TestExchangeRates(Base):
 # the page with a faked fetch, and each rule the table models.
 #
 # The saved page, fixtures/pages/anthropic_page.md, is lines cut verbatim from
-# https://platform.claude.com/docs/en/about-claude/pricing.md as fetched on 19
-# November 2026: the "Model pricing" heading and its table, and the "Fast mode
+# https://platform.claude.com/docs/en/about-claude/pricing.md as fetched on 22
+# December 2026: the "Model pricing" heading and its table, and the "Fast mode
 # pricing" heading and its table. Nothing in it was typed by hand. A test that
 # needs a different page builds it from that copy.
 
 ANTHROPIC_PAGE_FILE = os.path.join(FIXTURES, "pages", "anthropic_page.md")
 
 
-# Typed from the page on 27 October 2026 (Fable 5.2 on 19 November 2026), not
+# Typed from the page on 27 October 2026 (Fable 5.2 on 19 November 2026, Opus
+# 5.6 and Sonnet 5.6 on 22 December), not
 # copied from the table: base input, 5m write, 1h write, cache hit, output.
 ANTHROPIC_ON_THE_PAGE = {
     "claude-fable-5-2": (8, 10, 16, 0.20, 40),
     "claude-fable-5-1": (10, 12.50, 20, 0.25, 50),
+    "claude-opus-5-6": (4, 5, 8, 0.20, 20),
     "claude-opus-5-5": (4, 5, 8, 0.20, 20),
     "claude-opus-4-1": (15, 18.75, 30, 1.50, 75),
+    "claude-sonnet-5-6": (2, 2.50, 4, 0.10, 10),
     "claude-sonnet-5-5": (2, 2.50, 4, 0.10, 10),
     "claude-sonnet-5": (2, 2.50, 4, 0.20, 10),
     "claude-haiku-5-5": (0.10, 0.125, 0.20, 0.01, 0.50),
@@ -945,7 +948,7 @@ class TestAnthropicPageReader(Base):
         """Guards the reader losing a model to a name cell it cannot clean:
         a "retired, except on ..." link, a <sup> footnote marker, a "limited
         availability" link or Haiku 5.5's two prompt-length rows. Every one
-        of the twenty-one is read, at the figures the page prints, from one fetch
+        of the twenty-three is read, at the figures the page prints, from one fetch
         of the markdown form."""
         rates, unknown = self.read(self.page)
         self.assertEqual(self.urls, [self.table.SOURCE_MD])
@@ -959,15 +962,19 @@ class TestAnthropicPageReader(Base):
     def test_haiku_5_5_higher_tier_and_fast_rates_are_read(self):
         """Guards the "over 100,000 tokens" row overwriting the base figures
         instead of filling the long_ fields, and the fast-mode row that names
-        two models giving its rates to only one."""
-        rates, _ = self.read(self.page)
+        two models giving its rates to only one, as the page's did until Opus
+        4.8 lost its fast mode on 30 November 2026."""
+        one = "| Claude Opus 5 | $10 USD"
+        self.assertIn(one, self.page)
+        self.assertNotIn("fast_in", self.read(self.page)[0]["claude-opus-4-8"])
+        rates, _ = self.read(self.page.replace(one, "| Claude Opus 5 / Claude Opus 4.8 | $10 USD"))
         haiku = rates["claude-haiku-5-5"]
         for field, want in zip(ANTHROPIC_FIELDS, (0.50, 0.625, 1, 0.05, 2.50)):
             self.assertAlmostEqual(haiku["long_" + field], want, places=9, msg=field)
         self.assertEqual(haiku["long_over"], 100_000)
         self.assertAlmostEqual(haiku["in"], 0.10, places=9)
         for model, fast in (("claude-fable-5-2", (16, 80)), ("claude-mythos-5-2", (16, 80)),
-                            ("claude-opus-5-5", (8, 40)), ("claude-opus-5", (10, 50)),
+                            ("claude-opus-5-6", (8, 40)), ("claude-opus-5-5", (8, 40)), ("claude-opus-5", (10, 50)),
                             ("claude-opus-4-8", (10, 50))):
             with self.subTest(model=model):
                 self.assertEqual((rates[model]["fast_in"], rates[model]["fast_out"]), fast)
@@ -976,11 +983,11 @@ class TestAnthropicPageReader(Base):
     def test_the_saved_page_agrees_with_the_table(self):
         """Guards a table row drifting from the page, and a retired model
         the page no longer lists being reported as missing: --check-prices's
-        own comparison finds all twenty-one models on the page matching in
+        own comparison finds all twenty-three models on the page matching in
         every column and the eight it no longer lists retired."""
         r = tm.compare_with_page(self.table, lambda url: self.page)
         self.assertEqual(r["error"], "")
-        self.assertEqual((r["matched"], r["expected"]), (21, 21))
+        self.assertEqual((r["matched"], r["expected"]), (23, 23))
         self.assertEqual((r["diffs"], r["absent"], r["unlisted"]), ([], [], []))
         self.assertEqual(sorted(r["retired"]), sorted(
             ["claude-haiku-3-5", "claude-3-7-sonnet", "claude-3-5-sonnet", "claude-3-opus",
@@ -1023,8 +1030,8 @@ class TestAnthropicPageReader(Base):
 # page with a faked fetch, and each rule the table models.
 #
 # The saved page, fixtures/pages/openai_page.md, is lines cut verbatim from
-# https://developers.openai.com/api/docs/pricing.md as fetched on 19 December
-# 2026 (HTTP 200, 28,205 bytes): the whole page, with runs of blank lines cut
+# https://developers.openai.com/api/docs/pricing.md as fetched on 22 December
+# 2026 (HTTP 200, 28,807 bytes): the whole page, with runs of blank lines cut
 # to one. Nothing in it was typed by hand. A test that needs a different page
 # builds it from that copy.
 
@@ -1035,6 +1042,8 @@ OPENAI_PAGE_FILE = os.path.join(FIXTURES, "pages", "openai_page.md")
 # the Healthcare rows on 19 December 2026, not copied from the table: input,
 # output, cached input (Standard, short context).
 OPENAI_ON_THE_PAGE = {
+    "gpt-6.2-cyber": (40, 200, 2.00),  # these two on 22 December 2026
+    "gpt-6.3-astra-law": (8, 40, 0.40),
     "gpt-6.3-astra": (8, 40, 0.40),
     "gpt-6.3-astra-healthcare": (8, 40, 0.40),
     "gpt-6-astra-healthcare": (10, 50, 1.00),
@@ -1219,12 +1228,12 @@ class TestOpenAIPageReader(Base):
     def test_the_saved_page_agrees_with_the_table(self):
         """Guards a table row drifting from the page, and a retired model the
         page no longer lists being reported as missing: --check-prices's own
-        comparison finds the 42 current models the page prints, all 43
+        comparison finds the 44 current models the page prints, all 43
         retired ones off it, and none unlisted, and every current model
         matches in every column."""
         r = tm.compare_with_page(self.table, lambda url: self.page)
         self.assertEqual(r["error"], "")
-        self.assertEqual((r["matched"], r["expected"]), (42, 42))
+        self.assertEqual((r["matched"], r["expected"]), (44, 44))
         self.assertEqual(r["diffs"], [])
         self.assertEqual(r["absent"], [])
         self.assertEqual(r["unlisted"], [])
@@ -1284,7 +1293,7 @@ class TestOpenAIPageReader(Base):
     def test_a_table_it_can_no_longer_see_fails_the_check(self):
         """Guards a table the reader cannot place passing quietly: with the
         Specialized models' "Standard" label printed as "Standard tier", its
-        table is left unread and its 18 models are not found on the page.
+        table is left unread and its 20 models are not found on the page.
         --check-prices said "29 of 40 models match" (11 were missing then),
         then "Everything matches", exited 0 and recorded the day as matched."""
         lines = self.page.splitlines(True)
@@ -1295,13 +1304,13 @@ class TestOpenAIPageReader(Base):
                 contextlib.redirect_stdout(buf):
             code = tm.check_prices(fetch=lambda url: "".join(lines))
         out = buf.getvalue()
-        self.assertIn("24 of 42 models match", out)
+        self.assertIn("24 of 44 models match", out)
         self.assertEqual(code, 1)
         self.assertNotIn("Everything matches", out)
         with open(tm.PRICE_CACHE) as f:
             state = json.load(f)[tm.DAILY_CHECK_KEY]["openai"]
         self.assertEqual(state["matched"], "")
-        self.assertEqual(len(state["differs"]), 18)
+        self.assertEqual(len(state["differs"]), 20)
         self.assertIn("gpt-5.3-codex", state["differs"])
 
     def test_a_table_whose_heading_is_lost_is_not_read_as_the_tier_above(self):
@@ -1323,7 +1332,7 @@ class TestOpenAIPageReader(Base):
         rates, _ = self.read(page)
         self.assertEqual((rates["gpt-6.2-astra"]["in"], rates["gpt-6-astra"]["in"]), (8, 10))
         c = tm.compare_with_page(self.table, lambda url: page)
-        self.assertEqual((c["matched"], c["diffs"], c["absent"]), (42, [], []))
+        self.assertEqual((c["matched"], c["diffs"], c["absent"]), (44, [], []))
         lines = self.page.splitlines(True)
         fast = lines.index("Fast\n", lines.index("Specialized models\n"))
         self.assertEqual(lines[fast + 2], "### Grouped Pricing Table data\n")
@@ -1333,7 +1342,7 @@ class TestOpenAIPageReader(Base):
         self.assertEqual((codex["in"], codex["out"], codex["cached"]), (1.75, 14, 0.175))
         self.assertNotIn("fast_in", codex)
         c = tm.compare_with_page(self.table, lambda url: page)
-        self.assertEqual((c["matched"], c["diffs"], c["absent"]), (42, [], []))
+        self.assertEqual((c["matched"], c["diffs"], c["absent"]), (44, [], []))
         rates, _ = self.read(without("### Fast pricing data", "Fast"))
         self.assertEqual(rates["gpt-6-astra"]["in"], 10)
         self.assertNotIn("fast_in", rates["gpt-6-astra"])
@@ -1354,7 +1363,7 @@ class TestOpenAIPageReader(Base):
         self.assertIn("gpt-5.3-codex", c["error"])
         page = self.page.replace(row, row + "\n| gpt-5.3-codex | $1.75 | $14.00 | $0.175 |")
         c = tm.compare_with_page(self.table, lambda url: page)
-        self.assertEqual((c["error"], c["matched"], c["diffs"]), ("", 42, []))
+        self.assertEqual((c["error"], c["matched"], c["diffs"]), ("", 44, []))
 
     def test_a_model_page_404_skips_only_that_model(self):
         """Guards one model page's 404 failing every other model: with want
@@ -1809,11 +1818,10 @@ class TestMistralPageReader(Base):
 # copy of the page with a faked fetch, and each rule the table models.
 #
 # The saved page, fixtures/pages/moonshot_page.html, is whole lines cut
-# verbatim from https://platform.kimi.ai/docs/pricing/chat as fetched on 19
-# November 2026 at 00:46 UTC (145,640 bytes, md5
-# 455ee37b09f55fdb3703573b09be8f26): lines 401 to 410, the rendered "K3
+# verbatim from https://platform.kimi.ai/docs/pricing/chat as fetched on 22
+# December 2026 (252,551 bytes): lines 409 to 418, the rendered "K3
 # Series Models" and "K2 Series Models" sections, which hold no table, only
-# <!-- --> where each would be, and line 424, the page's manifest, a JSON object in <template
+# <!-- --> where each would be, and line 439, the page's manifest, a JSON object in <template
 # data-mint="manifest"> that holds the compiled page with both price tables.
 # Nothing in it was typed by hand. A test that needs a different page builds
 # it from that copy.
@@ -1824,8 +1832,10 @@ MOONSHOT_PAGE_FILE = os.path.join(FIXTURES, "pages", "moonshot_page.html")
 MOONSHOT_MANIFEST = re.compile(r'(<template data-mint="manifest">)(.*?)(</template>)', re.S)
 
 
-# Typed from the page on 19 November 2026, not copied from the table.
+# Typed from the page on 19 November 2026 (K3.2 Flash on 22 December), not
+# copied from the table.
 MOONSHOT_ON_THE_PAGE = {
+    "kimi-k3.2-flash": {"in": 0.30, "out": 1.20, "cached": 0.006, "write_5m": 0.30, "write_1h": 0.60},
     "kimi-k3.1-pro": {"in": 2.00, "out": 10.00, "cached": 0.20, "write_5m": 2.00, "write_1h": 4.00},
     "kimi-k3.1-pro-highspeed": {"in": 4.00, "out": 20.00, "cached": 0.20, "write_5m": 4.00,
                                 "write_1h": 8.00},
@@ -1880,7 +1890,7 @@ class TestMoonshotPageReader(Base):
         checked."""
         c = tm.compare_with_page(self.table, lambda url: self.html)
         self.assertEqual((c["error"], c["found"]), ("", True))
-        self.assertEqual((c["matched"], c["expected"]), (6, 6))
+        self.assertEqual((c["matched"], c["expected"]), (7, 7))
         self.assertEqual((c["diffs"], c["absent"], c["unlisted"], c["retired"]), ([], [], [], []))
 
     def test_a_model_new_on_the_page_is_named(self):
@@ -1911,7 +1921,7 @@ class TestMoonshotPageReader(Base):
         p = moonshot_source(self.html).replace("`$0.16 / MTok`", "`$0.16 / 1K tokens`")
         rates, _ = self.read(moonshot_with_source(self.html, p))
         self.assertNotIn("kimi-k2.6", rates)
-        self.assertEqual(len(rates), 5)
+        self.assertEqual(len(rates), 6)
 
     def test_a_table_with_other_rows_does_not_swallow_the_next(self):
         """A table's columns ran to the first `],rows:[[` after `columns:[`,

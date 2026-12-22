@@ -48,6 +48,10 @@ December 2026, the changelog) were added from it, gpt-5.6-sol's promotional
 price had ended, and the six models shut down on 11 December 2026 had left
 it. Every other figure read as it stands here.
 
+On 22 December 2026 it was fetched again (28,807 bytes). gpt-6.2-cyber (21
+December 2026, the changelog) and gpt-6.3-astra-law (no changelog entry) were
+new and are added; no other figure on the page had changed.
+
 **Published, not measured.** Nobody has yet checked these figures against a
 real OpenAI bill or against a harness's own cost report, the way the Anthropic
 table was checked against Claude Code. The rates are the published ones; what
@@ -147,6 +151,8 @@ Rules deliberately not modelled, and what is charged instead:
   - The Healthcare model configurations are at promotional prices "available
     at least through December 31, 2026", with no regular price printed. Each
     is at the page's current price; when it ends, a new dated row.
+    gpt-6.3-astra-law's runs "through March 31, 2027"; from 1 April it
+    needs a new dated row as well.
     gpt-6-astra-healthcare and gpt-6.1-sol-healthcare print "-" for cache
     writes, so a write is ordinary input.
   - gpt-6-astra-law's, gpt-6.2-astra-law's and gpt-6-rosalind's likewise:
@@ -165,7 +171,7 @@ Rules deliberately not modelled, and what is charged instead:
     not say which endpoint served a call), and container, file-search and
     other tool fees.
 
-Access: gpt-6-cyber, gpt-5.6-cyber and gpt-5.5-cyber-preview need Daybreak
+Access: gpt-6.2-cyber, gpt-6-cyber, gpt-5.6-cyber and gpt-5.5-cyber-preview need Daybreak
 approval, and the Rosalind models, gpt-6-rosalind included, the
 trusted-access programme; chat-latest points to the latest ChatGPT Instant
 model, so the model behind it changes.
@@ -239,7 +245,7 @@ NAME = "OpenAI"
 SOURCE = "https://developers.openai.com/api/docs/pricing"
 SOURCE_MD = "https://developers.openai.com/api/docs/pricing.md"
 MODEL_PAGE_MD = "https://developers.openai.com/api/docs/models/{model}.md"
-VERIFIED_ON = "2026-12-19"
+VERIFIED_ON = "2026-12-22"
 MEASURED = False
 
 # Table defaults: no write charge. Rows that bill writes override them.
@@ -350,6 +356,8 @@ PRICES = {
     "o3-mini":            [_row( 1.10,  4.40, 0.5)],
     "o1":                 [_row(15.00, 60.00, 0.5)],
     "o1-pro":             [_row(150.00, 600.00, 1.0)],
+    # Added 22 December 2026. No fast row. Its cached input is 5% of input.
+    "gpt-6.2-cyber":      [_row(40.00, 200.00, 0.05, None, 1.25, _LONG, 2.5)],
     # Added 19 November 2026; released 5 November 2026 (the changelog), so
     # its one row carries the 12-hour write. No fast row.
     "gpt-6-cyber":        [_row(20.00, 100.00, 0.1, None, 1.25, _LONG, 2.5)],
@@ -368,6 +376,8 @@ PRICES = {
     # docstring).
     "gpt-6-rosalind":     [_row(15.00, 75.00, 0.1, None, 1.25, _LONG, 2.5),
                            _row(10.00, 50.00, 0.1, None, 1.25, _LONG, 2.5, frm="2026-11-19")],
+    # Added 22 December 2026. Promotional (see the docstring).
+    "gpt-6.3-astra-law":  [_row( 8.00, 40.00, 0.05, None, 1.25, _LONG, 2.5)],
     # Added 19 November 2026. Promotional, like gpt-6-astra-law below.
     "gpt-6.2-astra-law":  [_row( 8.00, 40.00, 0.05, None, 1.25, _LONG, 2.5)],
     # Added 2 November 2026, read off the page that day. Promotional: "GPT-6

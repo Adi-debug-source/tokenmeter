@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0, 22 December 2026
 
 - **The menu bar refreshes in about half a second instead of 8**, and in 65
   MB of memory instead of 800, on a real history of 151,000 calls. It keeps
@@ -29,12 +29,14 @@
 - Cached input on Mistral Small 4, the three Ministral 3 models and Codestral
   costs the same as input from 27 November 2026, when Mistral's page stopped
   printing a lower price.
-- New models: GPT-6.3 Astra and OpenAI's seven Healthcare configurations,
+- New models: Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, GPT-6.3 Astra for
+  Law, GPT-6.2 Cyber and OpenAI's seven Healthcare configurations, Kimi K3.2 Flash,
   Gemini Helium, GLM-5.4, MiniMax-M4 and M4-Highspeed, Mistral 5 Nano and 5
   Flash, and GLM-5.4, GLM 5.3 Flash and DeepSeek V4.1 Flash as Mistral hosts
   them. From 12 January 2027 cache writes on the Gemini 4 models cost 1.25
   times input, as Google has announced.
-- Ten models are no longer on their makers' price pages and are counted as
+- Claude Sonnet 4.5 is counted as retired, from 30 November 2026. Ten more
+  models are no longer on their makers' price pages and are counted as
   retired, so older usage is still priced: GPT-5, 5 mini, 5 nano and 5 pro,
   o3 and o3-pro, Gemini 4 Argon, 2.5 Pro and 2.5 Flash, and Codestral, which
   Mistral switches off on 31 December 2026.

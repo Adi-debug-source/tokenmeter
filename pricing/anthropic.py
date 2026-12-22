@@ -1,6 +1,6 @@
 """Anthropic's first-party API rates, in dollars per million tokens.
 
-Verified three ways, most recently on 19 November 2026.
+Verified three ways, most recently on 22 December 2026.
 
 1. By measurement, 10 September 2026, against Claude Code's own
    `total_cost_usd`: controlled calls through `claude -p --output-format json`,
@@ -62,11 +62,19 @@ kind of cache write. With every other component priced from this table, each
 session's recorded cost gives a multiple of 1.25 to thirteen decimal places.
 The retired models below were never measured.
 
+Opus 5.6 and Sonnet 5.6 (released 21 December 2026, the release notes) were
+added on 22 December 2026 from the page, at the figures of Opus 5.5 and
+Sonnet 5.5 in every column. The same day Opus 5.6 matched the cost Claude Code
+recorded for it, to nine decimal places, in a session with 1-hour cache
+writes. Sonnet 5.6 is from the page alone. Opus 4.8's fast mode was removed on
+30 November 2026 and such a request now fails, so its fast pair prices only
+calls made before.
+
 Retired models. Every retirement date comes from Anthropic's deprecation
 page, https://platform.claude.com/docs/en/about-claude/model-deprecations
 (its "Model status" table and the notice named beside each entry in
-RETIRED). Three retired models are still printed on the pricing page with a
-"retired, except on ..." label (Opus 4.1, Opus 4, Sonnet 4), so they are
+RETIRED). Four retired models are still printed on the pricing page with a
+"retired, except on ..." label (Opus 4.1, Opus 4, Sonnet 4.5, Sonnet 4), so they are
 priced and checked from the page today. Haiku 3.5 was printed the same way
 until its row left the page, between 27 October and 19 November 2026; it
 keeps the figures read from the page on 27 October. Seven more the page no
@@ -132,8 +140,9 @@ from archive captures of the page and Anthropic's release notes):
     printing it for Sonnet 4.5 and 4 by the 1 April 2026 capture
     (20260401185808; the 30 March capture, 20260330161433, still prints
     $6 / $22.50 for "Claude Sonnet 4.5 / 4") while the beta ran to
-    30 April 2026. Sonnet 4.5, 4.6 and Opus 4.6 are current models, whose
-    price comes from today's page alone, and Sonnet 4's end date has no
+    30 April 2026. Sonnet 4.6 and Opus 4.6 are current models and Sonnet
+    4.5 was until 30 November 2026, so their price comes from the page as
+    it now stands, and Sonnet 4's end date has no
     clear answer, so the rows price these requests at the standard rate:
     such a request is understated by 2x on input and 1.5x on output.
   - Past fast-mode rates: Opus 4.6 at $30 / $150 from 7 February to 29 June
@@ -173,7 +182,7 @@ NAME = "Anthropic"
 SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing"
 # The markdown form of the same page, which --check-prices reads.
 SOURCE_MD = "https://platform.claude.com/docs/en/about-claude/pricing.md"
-VERIFIED_ON = "2026-11-19"
+VERIFIED_ON = "2026-12-22"
 # "measured" means checked against real bills or the harness's own cost
 # figures, not only against the pricing page.
 MEASURED = True
@@ -193,6 +202,8 @@ PRICES = {
     "claude-mythos-5-1": [{"from": "", "in": 10.0, "out": 50.0, "cache_read_mult": 0.025, "fast": None}],
     "claude-fable-5":    [{"from": "", "in": 10.0, "out": 50.0, "cache_read_mult": 0.1,   "fast": None}],
     "claude-mythos-5":   [{"from": "", "in": 10.0, "out": 50.0, "cache_read_mult": 0.1,   "fast": None}],
+    # Added 22 December 2026.
+    "claude-opus-5-6":   [{"from": "", "in":  4.0, "out": 20.0, "cache_read_mult": 0.05,  "fast": (8.0, 40.0)}],
     # Cheaper than Opus 5 in every column, and its cache reads are 0.05x
     # rather than the usual 0.1x.
     "claude-opus-5-5":   [{"from": "", "in":  4.0, "out": 20.0, "cache_read_mult": 0.05,  "fast": (8.0, 40.0)}],
@@ -204,6 +215,8 @@ PRICES = {
     # announced for 1 September 2026. The rise was cancelled and $2/$10 is now
     # the standard price, per the page's own footnote. One entry, not two.
     "claude-sonnet-5":   [{"from": "", "in":  2.0, "out": 10.0, "cache_read_mult": 0.1,   "fast": None}],
+    # Added 22 December 2026.
+    "claude-sonnet-5-6": [{"from": "", "in":  2.0, "out": 10.0, "cache_read_mult": 0.05,  "fast": None}],
     # Added 6 October 2026: the same rates as Sonnet 5, no fast mode. Matched
     # Claude Code's own cost to ten decimal places the same day. Anthropic's
     # release notes of 7 October 2026 cut its cache reads from $0.20 to $0.10
@@ -263,6 +276,7 @@ RETIRED = {
     "claude-opus-4-1":   "2026-08-05",  # notice "2026-06-05: Claude Opus 4.1 model"; still on the page
     "claude-opus-4":     "2026-06-15",  # notice "2026-04-14: Claude Sonnet 4 and Claude Opus 4 models"; still on the page
     "claude-sonnet-4":   "2026-06-15",  # the same notice; still on the page
+    "claude-sonnet-4-5": "2026-11-30",  # notice "2026-09-30: Claude Sonnet 4.5 model"; still on the page
     # notice "2025-12-19: Claude Haiku 3.5 model"; price from the page itself
     # on 27 October 2026, its row gone by 19 November 2026
     "claude-haiku-3-5":  "2026-02-19",
@@ -314,6 +328,7 @@ PAGE_NAMES = {
     "Claude Mythos 5.1": "claude-mythos-5-1",
     "Claude Fable 5": "claude-fable-5",
     "Claude Mythos 5": "claude-mythos-5",
+    "Claude Opus 5.6": "claude-opus-5-6",
     "Claude Opus 5.5": "claude-opus-5-5",
     "Claude Opus 5": "claude-opus-5",
     "Claude Opus 4.8": "claude-opus-4-8",
@@ -322,6 +337,7 @@ PAGE_NAMES = {
     "Claude Opus 4.5": "claude-opus-4-5",
     "Claude Opus 4.1": "claude-opus-4-1",
     "Claude Opus 4": "claude-opus-4",
+    "Claude Sonnet 5.6": "claude-sonnet-5-6",
     "Claude Sonnet 5.5": "claude-sonnet-5-5",
     "Claude Sonnet 5": "claude-sonnet-5",
     "Claude Sonnet 4.6": "claude-sonnet-4-6",

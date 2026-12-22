@@ -13,10 +13,16 @@ UTC that were byte for byte the same (145,640 bytes), after the site was
 rebuilt on Mintlify: every model and every figure as on 27 October. The
 page's metadata now says it was last modified on 12 November 2026.
 
+Read again on 22 December 2026 (252,551 bytes): every figure as before, and one
+model new, kimi-k3.2-flash, at $0.30 in, $1.20 out, $0.006 cached, $0.30 and
+$0.60 writes. The page says it "isn't available on the Kimi API Platform yet"
+and to contact sales for access. The K2 notice below was still there word for
+word, with no retirement day.
+
 **Published, not measured.** Nobody has yet compared these with a real Kimi
 bill. Please do, and open an issue either way.
 
-The page has two tables. "K3 Series Models" lists kimi-k3.1-pro,
+The page has two tables. "K3 Series Models" lists kimi-k3.2-flash, kimi-k3.1-pro,
 kimi-k3.1-pro-highspeed and kimi-k3, each with input, output, cached input,
 a 5-minute cache write and a 1-hour cache write. "K2 Series Models" lists
 kimi-k2.7-code, kimi-k2.7-code-highspeed and kimi-k2.6, with input, output
@@ -91,7 +97,7 @@ from .common import money
 PROVIDER = "moonshot"
 NAME = "Moonshot"
 SOURCE = "https://platform.kimi.ai/docs/pricing/chat"
-VERIFIED_ON = "2026-11-19"
+VERIFIED_ON = "2026-12-22"
 MEASURED = False
 
 CACHE_WRITE_5M_MULT = 1.0
@@ -100,6 +106,8 @@ WEB_SEARCH_PER_1K = 0.0
 SNAPSHOT = r"(?!)"
 
 PRICES = {
+    "kimi-k3.2-flash":         [{"from": "", "in": 0.30, "out": 1.20, "cache_read_mult": 0.006 / 0.30, "fast": None,
+                                 "write_mult": 1.0, "write_1h_mult": 2.0}],
     "kimi-k3.1-pro":           [{"from": "", "in": 2.00, "out": 10.00, "cache_read_mult": 0.1, "fast": None,
                                  "write_mult": 1.0, "write_1h_mult": 2.0}],
     # Cached $0.20 as the page prints it, the same as kimi-k3.1-pro's.

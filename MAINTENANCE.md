@@ -651,8 +651,9 @@ again when they move; `docs/github/about.md` has the commands.
      `env.sh`'s `HOME` does not move, and the engine reads only the demo.
    - **The installed app's settings are never read or written.** The script
      passes the copy its settings on the command line, in the argument
-     domain: US dollars, Show Tokens on and Today ticked unless `--currency`,
-     `--tokens` or `--mode` say otherwise. Nothing is clicked, so nothing is
+     domain: US dollars, Show Tokens on, Today ticked and an invented plan of
+     $30 a month unless `--currency`, `--tokens`, `--mode` or `--plan` say
+     otherwise. Nothing is clicked, so nothing is
      saved.
    - **Submenus too.** Each `--open TITLE` opens the submenu whose title holds
      TITLE, one level deeper each time, and saves it as `menu-bar-1.png` and
@@ -661,6 +662,9 @@ again when they move; `docs/github/about.md` has the commands.
      closes its menu and one posted to the system goes to the app in front,
      so the shell needs permission to control the computer as well as to
      record the screen.
+   - **The README's was taken on 22 December 2026**, for the plan row, from a
+     demo made with `--now 2026-12-22T12:20`, so its figures are not those of
+     the dashboard images, which are from 21 November.
    - **Before capturing:** install the version the image is for, since the
      copy runs the installed engine, and capture on the `--now` day: Today
      and the last 7 and 30 days come from the real clock, so only then does
