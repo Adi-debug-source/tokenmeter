@@ -98,6 +98,15 @@ class TestCurrentRates(Base):
         self.assertIs(tm.rate_on(self.rows, later), self.rows[0])
 
 
+class TestLongContextAndSpeed(Base):
+
+    def test_a_provider_with_no_table_is_counted_at_zero_and_flagged(self):
+        c = tm.price_record("some-model", usage(inp=1000, out=1000), provider="nobody")
+        self.assertEqual(cost_of(c), 0.0)
+        self.assertTrue(c["_unknown_model"])
+        self.assertEqual(c["_tokens"]["input"], 1000)
+
+
 # Anthropic: the rules the table models. Its page reader, and the saved
 # page that reader is tested on, are in test_lookup.py.
 

@@ -219,6 +219,19 @@ class TestWeeksAndMonths(Base):
         return [line.split()[0] for line in
                 text.split(f"by {by}\n", 1)[1].split("\n\n", 1)[0].splitlines()]
 
+    def test_weeks_are_iso_weeks_from_monday(self):
+        self.assertEqual(tm.week_of("2026-12-31"), "2026-W53")
+        self.assertEqual(tm.week_of("2027-01-01"), "2026-W53")
+        self.assertEqual(tm.week_of("2026-12-27"), "2026-W52")   # a Sunday
+        self.assertEqual(tm.week_of("2026-12-28"), "2026-W53")   # the Monday after it
+        self.assertEqual(tm.week_of("2027-01-04"), "2027-W01")
+        # --period week starts on the Monday of the week today is in.
+        today = dt.date.today()
+        monday = tm.period_range("week")[0].date()
+        self.assertEqual(tm.week_of(monday.isoformat()), tm.week_of(today.isoformat()))
+        self.assertNotEqual(tm.week_of((monday - dt.timedelta(days=1)).isoformat()),
+                            tm.week_of(today.isoformat()))
+
     def test_the_new_year_is_one_week_and_two_months(self):
         self.write("a.jsonl", record("y1", ts=noon("2026-12-31").isoformat(), out=1000),
                    record("y2", ts=noon("2027-01-01").isoformat(), out=2000))
@@ -388,6 +401,26 @@ class TestSeveralHarnesses(Base):
         self.assertAlmostEqual(sum(p.overall["total"] for p in self.parts.values()),
                                self.overall["total"], places=12)
 
+    def test_split_bars_add_up_to_each_day(self):
+        out = os.path.join(self.tmp, "d.html")
+        tm.render_html(self.overall, self.groups, self.meta, self.unknown, "all time", out,
+                       views=tm.harness_pages(self.parts, self.paths))
+        page = slurp(out, encoding="utf-8")
+        data = payload_of(page)
+        self.assertEqual(set(data["views"]), {"all", "claude-code", "codex", "gemini-cli"})
+        allv = data["views"]["all"]
+        self.assertEqual([s["name"] for s in allv["series"]], ["claude-code", "codex", "gemini-cli"])
+        for d in allv["days"]:
+            self.assertAlmostEqual(sum(d["by"].values()), d["total"], places=9)
+            self.assertEqual(sum(d["byCalls"].values()), d["calls"])
+        # Every harness page draws over the whole run's days.
+        for key in ("claude-code", "codex", "gemini-cli"):
+            self.assertEqual([d["full"] for d in data["views"][key]["days"]],
+                             [d["full"] for d in allv["days"]])
+        for mark in ('class="hsel"', "How far to trust this", "By harness", 'class="grp"'):
+            self.assertIn(mark, page)
+        self.assertNotIn("..</p>", page)
+
     def test_trust_shares_add_up_and_name_the_unverified(self):
         ts = tm.trust_summary(self.groups, self.unknown)
         self.assertAlmostEqual(sum(ts["read"].values()), 1.0, places=12)
@@ -396,6 +429,14 @@ class TestSeveralHarnesses(Base):
         want = (self.groups["source"]["codex"]["total"]
                 + self.groups["source"]["gemini-cli"]["total"]) / self.overall["total"]
         self.assertAlmostEqual(ts["unverified_share"], want, places=12)
+
+    def test_models_are_grouped_under_their_provider(self):
+        provs = {p["name"]: p for p in tm.models_by_provider(self.groups, self.unknown)}
+        self.assertEqual(set(provs), {"anthropic", "openai", "google"})
+        for p in provs.values():
+            self.assertAlmostEqual(p["total"], self.groups["provider"][p["name"]]["total"], places=12)
+        opus = [x for x in provs["anthropic"]["models"] if x["model"] == "claude-opus-5"][0]
+        self.assertEqual(opus["harnesses"], ["Claude Code"])
 
     def test_shares_never_read_as_none_or_all_when_they_are_not(self):
         self.assertEqual(tm.share_text(0.0000004), "under 0.1%")
