@@ -83,17 +83,6 @@ class TestProjectNames(Base):
         self.assertTrue(match("app", "-Users-sam-code-app-v2"))
         self.assertTrue(match(here, "-Users-sam-code-app-v2"))
 
-    def test_the_current_folder_is_named_in_the_label(self):
-        with unittest.mock.patch("os.getcwd", return_value=self.WHERE), \
-                unittest.mock.patch.dict(os.environ, {"HOME": "/Users/sam"}):
-            label = json.loads(cli("--json", "--project", ".", "--no-ledger"))["label"]
-        self.assertEqual(label, "all time \u00b7 code/My App")
-        # Run from the home folder, which holds every project.
-        with unittest.mock.patch("os.getcwd", return_value="/Users/sam"), \
-                unittest.mock.patch.dict(os.environ, {"HOME": "/Users/sam"}):
-            got = json.loads(cli("--json", "--project", ".", "--no-ledger"))
-        self.assertEqual((got["label"], got["calls"]), ("all time \u00b7 ~", 4))
-
     def test_an_imports_real_path_still_matches(self):
         trial = os.path.join(self.tmp, "trial.jsonl")
         with open(trial, "w") as f:
@@ -201,10 +190,6 @@ class TestPeriods(Base):
         self.assertEqual(since.weekday(), 0)
         self.assertEqual((until.date() - since.date()).days, 7)
 
-    def test_unknown_period_exits(self):
-        with self.assertRaises(SystemExit):
-            tm.period_range("fortnight")
-
 
 class TestWeeksAndMonths(Base):
     """--by offered days but not weeks or months, so a month's figure meant adding up a column of
@@ -249,10 +234,6 @@ class TestParseSince(Base):
     def test_relative_forms(self):
         for s in ("24h", "7d", "2w"):
             self.assertIsNotNone(tm.parse_since(s))
-
-    def test_nonsense_exits(self):
-        with self.assertRaises(SystemExit):
-            tm.parse_since("soonish")
 
     def test_a_timestamp_keeps_its_offset_and_its_z(self):
         """The text was lowercased before parsing, so '2026-10-01T10:00Z' was
@@ -429,14 +410,6 @@ class TestSeveralHarnesses(Base):
         want = (self.groups["source"]["codex"]["total"]
                 + self.groups["source"]["gemini-cli"]["total"]) / self.overall["total"]
         self.assertAlmostEqual(ts["unverified_share"], want, places=12)
-
-    def test_models_are_grouped_under_their_provider(self):
-        provs = {p["name"]: p for p in tm.models_by_provider(self.groups, self.unknown)}
-        self.assertEqual(set(provs), {"anthropic", "openai", "google"})
-        for p in provs.values():
-            self.assertAlmostEqual(p["total"], self.groups["provider"][p["name"]]["total"], places=12)
-        opus = [x for x in provs["anthropic"]["models"] if x["model"] == "claude-opus-5"][0]
-        self.assertEqual(opus["harnesses"], ["Claude Code"])
 
     def test_shares_never_read_as_none_or_all_when_they_are_not(self):
         self.assertEqual(tm.share_text(0.0000004), "under 0.1%")

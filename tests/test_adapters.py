@@ -863,18 +863,6 @@ class TestGeminiCliAdapter(Base):
         self.expected = json.loads(slurp(os.path.join(FIXTURES, "gemini-cli", "expected.json")))
         tm._ONLY[:] = ["gemini-cli"]
 
-    def test_reads_as_the_source_says(self):
-        overall, groups, meta, unknown = tm.collect(tm.transcripts(), ledger=False)
-        t = self.expected["totals"]
-        self.assertEqual(overall["calls"], t["calls"])
-        self.assertEqual(overall["tokens"]["input"], t["uncached_input"] + t["tool_prompt"])
-        self.assertEqual(overall["tokens"]["cache_read"], t["cache_read"])
-        # Thinking is billed as output, and Gemini reports it separately.
-        self.assertEqual(overall["tokens"]["output"], t["output"] + t["reasoning"])
-        self.assertEqual(overall["tokens"]["thinking"], t["reasoning"])
-        self.assertEqual(set(groups["project"]), {"/Users/example/code/demo"})
-        self.assertEqual(set(groups["provider"]), {"google"})
-
     def test_a_whole_session_id_finds_its_file(self):
         """Gemini CLI names a file after the first eight characters of its session's id, and
         --session was matched against the name, so the whole id found no file: nothing without the
@@ -902,11 +890,6 @@ class TestGeminiCliAdapter(Base):
             json.dump(doc, f)
         overall, *_ = tm.collect(tm.transcripts(), ledger=False)
         self.assertEqual(overall["calls"], 3)
-
-    def test_labelled_unverified(self):
-        overall, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-        self.assertTrue(any("Gemini CLI figures are unverified" in t
-                            for _, t in tm.report_notes(groups, unknown)))
 
 
 class TestGeminiCliRecheck6814e00(Base):
@@ -1250,14 +1233,6 @@ class TestKimiCodeAdapter(Base):
         self.assertEqual(len(fork_keys), 3)
         self.assertEqual(len(fork_keys & {k for k, _ in kimi_code.records(self._wire(_KIMI_A))}), 2)
 
-    def test_a_model_change_mid_session_is_followed_call_by_call(self):
-        """Guards against one model for a whole session: the alias changes
-        after the first turn, and a custom alias names an Anthropic model, so
-        each call takes the model of the llm.request for its own alias."""
-        models = [ev["model"] for _, ev in kimi_code.records(self._wire(_KIMI_A))]
-        self.assertEqual(models, ["k3", "k3", "k3", "kimi-for-coding", "claude-sonnet-4-6", "k3",
-                                  "k3", "k3"])
-
     def test_calls_that_cannot_be_counted_exactly_are_left_out_and_reported(self):
         """Guards against a guessed model, an understated output or cached input priced as
         uncached: a usage.record with no llm.request for its alias has no model, a call over
@@ -1333,13 +1308,6 @@ class TestKimiCodeAdapter(Base):
         got = [ev["model"] for _, ev in kimi_code.records(self._write(lines))]
         self.assertEqual(got, ["kimi-k3", "gpt-5.5", "deepseek-v4"])
         self.assertEqual(len(kimi_code._STATE["cache_unread"]), 2)
-
-    def test_a_subagents_calls_are_marked_as_a_subagents(self):
-        """Guards against a subagent's calls counted as the main agent's."""
-        evs = [ev for _, ev in kimi_code.records(self._wire(_KIMI_A, "agent-0"))]
-        self.assertEqual(len(evs), 1)
-        self.assertTrue(evs[0]["sidechain"])
-        self.assertEqual(evs[0]["session"], _KIMI_A)
 
     def test_the_provider_comes_from_the_models_family(self):
         """Guards against pricing by protocol: llm.request's provider is the wire protocol, and

@@ -56,9 +56,11 @@ class TestMoneyOnEveryFace(Base):
         js = tm.dashboard_asset("dashboard.js")
         fmt_js = js[js.index("function fmt("):js.index("let CUR")]
         for body in (money_swift, fmt_js):
-            self.assertIn("sign + s + ", body)
-            self.assertNotIn("return s + x", body)
-            self.assertNotIn("return s + String(format", body)
+            signed = body[re.search(r"(let|const) sign", body).start():body.index("\n}")]
+            returns = re.findall(r"return (.*)", signed)
+            self.assertEqual(len(returns), 3, returns)
+            for line in returns:
+                self.assertRegex(line, r"^sign \+ (['\"]<['\"] \+ )?s \+ ")
 
 
 class TestReportWording(Base):
