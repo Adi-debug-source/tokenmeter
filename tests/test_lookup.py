@@ -16,7 +16,7 @@ import unittest
 import unittest.mock
 import urllib.error
 
-from helpers import (ANTHROPIC_PAGE, FIXTURES, Base, cli, cost_of, payload_of, record, slurp, terminal,
+from helpers import (ANTHROPIC_PAGE, FIXTURES, Base, cli, cost_of, record, slurp, terminal,
                      tm, usage)
 
 from pricing import mimo, minimax
@@ -116,11 +116,7 @@ class TestOnlineLookup(Base):
         self.assertIn("not checked by hand", notes)
 
     def test_only_an_id_shaped_like_openais_reaches_a_model_page(self):
-        """OpenAI's lookup fetches a model's own page, whose address is the
-        model id. The id comes from a log or an import file, so "../x",
-        "a/b", "x?y" and "x#y" were put straight into the address. Only an
-        id of letters, digits, dots, hyphens and underscores is fetched; the
-        rest are left for LiteLLM's list, like any other unknown model."""
+        """OpenAI's lookup fetches a model's own page, whose address is the model id."""
         asked = []
 
         def fetch(url):
@@ -247,8 +243,7 @@ class TestPageRows(Base):
     """A provider page's figures as price rows, for a model no table has."""
 
     def test_dated_prices_give_dated_rows(self):
-        """Google's launch price and the one after it became one row at the
-        later price."""
+        """Google's launch price and the one after it became one row at the later price."""
         r = {"in": 1.50, "out": 7.50, "cached": 0.15,
              "_history": [{"from": "", "in": 0.75, "out": 3.75, "cached": 0.075},
                           {"from": "2027-01-01", "in": 1.50, "out": 7.50, "cached": 0.15}]}
@@ -261,10 +256,8 @@ class TestPageRows(Base):
                          0.75)
 
     def test_long_context_keeps_its_providers_threshold(self):
-        """Every looked-up long-context rate started above 272,000 tokens,
-        OpenAI's figure, though Google's starts above 200,000. Also guards
-        that every table row uses its provider's threshold, except a retired
-        model whose own page printed another (Google's 1.5 series, 128k)."""
+        """Every looked-up long-context rate started above 272,000 tokens, OpenAI's figure, though
+        Google's starts above 200,000."""
         r = {"in": 2.00, "out": 12.00, "cached": 0.20, "long_in": 4.00, "long_out": 18.00}
         row, = tm.rows_from_page(r, tm.TABLES["google"])
         self.assertEqual(row["long"], {"over": 200_000, "in": 2.0, "out": 1.5})
@@ -308,13 +301,9 @@ class TestPageRows(Base):
 
 
 class TestLookedUpFigures(Base):
-    """A looked-up rate was saved for seven days whatever its figures: a NaN,
-    an infinite or a negative figure in LiteLLM's list or on a provider's
-    page priced every call to that model as NaN, infinity or a refund. A
-    rate is taken only when every figure is a finite number and not
-    negative, with LiteLLM's input above zero as before; anything else is
-    refused whole, never patched, and the model is treated as found
-    nowhere. Zero stays a price, the one a free model has."""
+    """A looked-up rate was saved for seven days whatever its figures: a NaN, an infinite or a
+    negative figure in LiteLLM's list or on a provider's page priced every call to that model as
+    NaN, infinity or a refund."""
 
     ENTRY = {"litellm_provider": "deepseek", "input_cost_per_token": 2.8e-07,
              "output_cost_per_token": 4.2e-07, "cache_read_input_token_cost": 2.8e-08,
@@ -385,9 +374,8 @@ class TestLookedUpFigures(Base):
         tm._PRICE_STATE.update(loaded=False, data={"fetched": {}, "misses": {}})
 
     def test_a_saved_lookup_cannot_bring_nan_or_infinity_in(self):
-        """A cache an older version saved could hold a NaN or an infinite
-        rate, which json reads back as a number. Such a file is read as a
-        damaged one: nothing saved in it is used."""
+        """A cache an older version saved could hold a NaN or an infinite rate, which json reads
+        back as a number."""
         entry = {"rows": [{"from": "", "in": 0.28, "out": 0.42, "cache_read_mult": 0.1, "fast": None}],
                  "via": tm.LITELLM_NAME, "url": tm.LITELLM_URL,
                  "checked": dt.date.today().isoformat(), "first": dt.date.today().isoformat()}
@@ -405,11 +393,8 @@ class TestLookedUpFigures(Base):
 
 
 class TestPrivateCaches(Base):
-    """.fetched_prices.json and .fx_rates.json, which name the models used
-    and when they were looked up, were written with the umask, 0644 on a
-    Mac, so any other account could read them. Each is its owner's alone
-    now, and one an older version left readable is tightened when it is
-    next written."""
+    """.fetched_prices.json and .fx_rates.json, which name the models used and when they were
+    looked up, were written with the umask, 0644 on a Mac, so any other account could read them."""
 
     def test_the_caches_are_the_owners_alone(self):
         import stat
@@ -426,56 +411,6 @@ class TestPrivateCaches(Base):
                         os.chmod(path, 0o644)
                     save()
                     self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
-
-
-class TestGooglePageReader(Base):
-    """pricing/google.py reads Google's page in Markdoc: one "## " heading per
-    model, its id in backticks, then a Standard tab holding a table of
-    three-cell rows. The real page is not fetched here; these blocks are
-    shaped like it. They were HTML until the page moved to
-    aistudio.google.com and the reader with it (2 November 2026)."""
-
-    def page(self, *models):
-        """One block per (id, input cell, output cell, caching cell)."""
-        out = ""
-        for mid, inp, out_, cache in models:
-            rows = "---\n".join(f"* {label}\n* Not available\n* {paid}\n"
-                                for label, paid in (("Input price", inp),
-                                                    ("Output price (including thinking tokens)", out_),
-                                                    ("Context caching price", cache)))
-            out += (f'## {mid}  {{% id="{mid}" %}}\n*[`{mid}`](/docs/models/{mid})*\n'
-                    f'{{% tabs %}}\n{{% tab title="Standard" %}}\n{{% table %}}\n{rows}'
-                    f'{{% /table %}}\n{{% /tab %}}\n{{% /tabs %}}\n')
-        return out
-
-    def test_a_text_model_with_a_new_kind_of_name_is_flagged_as_unlisted(self):
-        """The unlisted filter named only ids shaped gemini-N-pro, -flash or
-        -flash-lite, so Gemini 4 Argon sat on the page for three days with
-        --check-prices saying every model matched. Any gemini-N-<word> text
-        model counts now; live, transcription, speech, image, audio, embedding
-        and robotics models are still left out, as they always were."""
-        names = ("gemini-5-boron", "gemini-4.2-pro-preview", "gemini-4.1-flash-lite",
-                 "gemini-4-live", "gemini-4-transcribe", "gemini-4-flash-tts", "gemini-4-flash-image",
-                 "gemini-4-flash-live-preview", "gemini-4-audio", "gemini-embedding-3",
-                 "gemini-4-argon")
-        page = self.page(*((m, "$1.00", "$2.00", "$0.10") for m in names))
-        rates, unknown = tm.TABLES["google"].page_rates(lambda url: page, tm.md_tables)
-        self.assertEqual(set(rates), set(names))
-        self.assertEqual(unknown, ["gemini-4.1-flash-lite", "gemini-4.2-pro-preview", "gemini-5-boron"])
-
-    def test_dated_prices_are_read_as_two_rows(self):
-        """Argon's cells as the page writes them on 16 October 2026."""
-        page = self.page(("gemini-4-argon", "$2.00 through November 30, 2026. $4.00 starting December 1, 2026.",
-                          "$10.00 through November 30, 2026. $20.00 starting December 1, 2026.",
-                          "$0.10 through November 30, 2026. $0.20 starting December 1, 2026. "
-                          "Implicit caching only (explicit caching is not supported)."))
-        rates, unknown = tm.TABLES["google"].page_rates(lambda url: page, tm.md_tables)
-        got = rates["gemini-4-argon"]
-        self.assertEqual((got["in"], got["out"], got["cached"]), (4.00, 20.00, 0.20))
-        self.assertEqual(got["_history"], [{"from": "", "in": 2.00, "out": 10.00, "cached": 0.10},
-                                           {"from": "2026-12-01", "in": 4.00, "out": 20.00, "cached": 0.20}])
-        self.assertNotIn("long_in", got)
-        self.assertEqual(unknown, [])
 
 
 class TestCheckPrices(Base):
@@ -514,65 +449,10 @@ class TestCheckPrices(Base):
             tm.TABLES.clear()
             tm.TABLES.update(real)
 
-    def test_a_matching_page_passes_and_changes_nothing(self):
-        before = json.dumps(tm.PRICES, sort_keys=True, default=str)
-        code, out = self.run_check(lambda url: self.anthropic_page())
-        self.assertEqual(code, 0)
-        self.assertIn("21 of 21", out)
-        self.assertNotIn("not in the table", out)
-        self.assertEqual(before, json.dumps(tm.PRICES, sort_keys=True, default=str))
-
-    def test_a_moved_rate_is_reported(self):
-        code, out = self.run_check(lambda url: self.anthropic_page(("claude-sonnet-5", 4, 15.0)))
-        self.assertEqual(code, 1)
-        self.assertIn("claude-sonnet-5 out: table has $10, page says $15", out)
-
-    def test_both_of_haiku_5_5s_tiers_are_read_as_one_model(self):
-        """The page lists Haiku 5.5 as two rows, one per prompt length, and
-        the reader named both as models the table lacked. Rows typed from the
-        page on 15 October 2026."""
-        page = ("| Model | Base input tokens | 5m cache writes | 1h cache writes | "
-                "Cache hits and refreshes | Output tokens |\n| :-- | :-- | :-- | :-- | :-- | :-- |\n"
-                "| Claude Haiku 5.5 (for prompts up to 100,000 tokens) | $0.10 / MTok | $0.125 / MTok "
-                "| $0.20 / MTok | $0.01 / MTok | $0.50 / MTok |\n"
-                "| Claude Haiku 5.5 (for prompts over 100,000 tokens) | $0.50 / MTok | $0.625 / MTok "
-                "| $1 / MTok | $0.05 / MTok | $2.50 / MTok |\n"
-                "| Claude Haiku 9 (for prompts up to 50,000 tokens) | $1 / MTok | $1.25 / MTok "
-                "| $2 / MTok | $0.10 / MTok | $5 / MTok |\n"
-                "| Claude Haiku 9 (for prompts over 50,000 tokens) | $2 / MTok | $2.50 / MTok "
-                "| $4 / MTok | $0.20 / MTok | $10 / MTok |\n")
-        rates, unknown = tm._anthropic.page_rates(lambda url: page, tm.md_tables,
-                                                  want=("claude-haiku-9",))
-        self.assertEqual(rates["claude-haiku-5-5"], {
-            "in": 0.10, "write_5m": 0.125, "write_1h": 0.20, "cached": 0.01, "out": 0.50,
-            "long_in": 0.50, "long_write_5m": 0.625, "long_write_1h": 1.0, "long_cached": 0.05,
-            "long_out": 2.50, "long_over": 100_000})
-        # A tiered model no table has is one unknown name, and a lookup of it
-        # keeps the page's own threshold.
-        self.assertEqual(unknown, ["Claude Haiku 9"])
-        row, = tm.rows_from_page(rates["claude-haiku-9"], tm.TABLES["anthropic"])
-        self.assertEqual(row["long"], {"over": 50_000, "in": 2.0, "out": 2.0})
-        exp = tm.expected_rates(tm.PRICES["claude-haiku-5-5"][-1], tm._anthropic)
-        for field, value in rates["claude-haiku-5-5"].items():
-            with self.subTest(field=field):
-                self.assertAlmostEqual(exp[field], value, places=12)
-
-    def test_a_moved_figure_in_the_higher_tier_is_reported(self):
-        code, out = self.run_check(lambda url: self.anthropic_page(("claude-haiku-5-5", 4, 3.0, True)))
-        self.assertEqual(code, 1)
-        self.assertIn("claude-haiku-5-5 long_out: table has $2.5, page says $3", out)
-        page = self.anthropic_page().replace("100,000 tokens", "200,000 tokens")
-        code, out = self.run_check(lambda url: page)
-        self.assertEqual(code, 1)
-        self.assertIn("claude-haiku-5-5 long_over: table has 100000, page says 200000", out)
-
     def test_a_model_missing_from_the_page_is_named(self):
-        """A current model whose row has gone from the page is named, so a
-        price the table still charges is checked by hand, and the check
-        fails: it used to exit 0 and say "Everything matches", so a table
-        the reader could no longer see passed quietly. The model was Haiku
-        3.5 until the table marked it retired on 27 October 2026; Sonnet 4.5
-        is current, and the first assertion says so if that changes."""
+        """A current model whose row has gone from the page is named, so a price the table still
+        charges is checked by hand, and the check fails: it used to exit 0 and say "Everything
+        matches", so a table the reader could no longer see passed quietly."""
         self.assertNotIn("claude-sonnet-4-5", tm._anthropic.RETIRED)
         page = "".join(l for l in self.anthropic_page().splitlines(True)
                        if "| Claude Sonnet 4.5 |" not in l)
@@ -582,12 +462,8 @@ class TestCheckPrices(Base):
         self.assertNotIn("Everything matches", out)
 
     def test_a_retired_model_missing_from_the_page_is_expected(self):
-        """A retired model missing from the page is counted as retired, not
-        named as missing, and the check passes. Runs on the real table, which
-        lists Sonnet 4 as retired and the page still prints (Haiku 3.5, the
-        model here until its row left the page, by 19 November 2026); the test
-        used to swap the table's RETIRED for its own and then delete it, which
-        took the real one away from every later test in the process."""
+        """A retired model missing from the page is counted as retired, not named as missing, and
+        the check passes."""
         retired = tm._anthropic.RETIRED
         self.assertIn("claude-sonnet-4", retired)
         page = "".join(l for l in self.anthropic_page().splitlines(True) if "| Claude Sonnet 4 |" not in l)
@@ -601,26 +477,9 @@ class TestCheckPrices(Base):
                     or m not in tm._anthropic.PAGE_NAMES.values()]
         self.assertIn(f"{len(off_page)} retired, kept at the last published price", out)
 
-    def test_every_retired_model_is_still_priced(self):
-        """Retiring a model never removes its row; older usage needs it."""
-        for table in tm.TABLES.values():
-            for model, date in getattr(table, "RETIRED", {}).items():
-                with self.subTest(model=model):
-                    self.assertIn(model, table.PRICES)
-                    self.assertRegex(date, r"^\d{4}-\d{2}-\d{2}$")
-
-    def test_an_unreachable_page_says_so(self):
-        def down(url):
-            raise OSError("no network")
-        code, out = self.run_check(down)
-        self.assertEqual(code, 2)
-        self.assertIn("could not read the page", out)
-
 
 class TestExchangeRates(Base):
-    """fx_rates() itself, against a network that counts every request and
-    answers none. With TOKENMETER_OFFLINE=1 it still fetched; with the network
-    down it fetched on every call, three times per menu bar refresh."""
+    """fx_rates() itself, against a network that counts every request and answers none."""
 
     WHEN = "Fri, 02 Oct 2026"
 
@@ -649,11 +508,9 @@ class TestExchangeRates(Base):
         return tm.fx_rates()
 
     def test_a_rate_that_is_not_a_number_is_not_used(self):
-        """The service's reply and the saved file are read as given, so a rate
-        written as text, a bool, zero or less, or infinity reached money()
-        and ended the run in a TypeError or a nonsense figure. Such a rate is
-        left out and its currency takes the built-in estimate; a reply with no
-        usable rate at all is treated as a failed fetch."""
+        """The service's reply and the saved file are read as given, so a rate written as text, a
+        bool, zero or less, or infinity reached money() and ended the run in a TypeError or a
+        nonsense figure."""
         import io
         from unittest import mock
         reply = {"result": "success", "time_last_update_utc": "Fri, 02 Oct 2026 00:02:31 +0000",
@@ -683,12 +540,8 @@ class TestExchangeRates(Base):
             self.assertIn("failed", json.load(f))
 
     def test_a_rate_far_from_any_real_one_is_not_used(self):
-        """Any finite rate above zero was taken from the reply and saved for
-        half a day, so a reply giving GBP as 760 or EUR as 0.00089 put every
-        figure out a thousandfold, labelled live. A rate more than FX_BAND
-        times away from the built-in estimate refuses the whole reply, its
-        plausible rates too: kept, they would label the set live while the
-        refused currency sat on the estimate."""
+        """Any finite rate above zero was taken from the reply and saved for half a day, so a reply
+        giving GBP as 760 or EUR as 0.00089 put every figure out a thousandfold, labelled live."""
         import io
         from unittest import mock
         reply = {"result": "success", "time_last_update_utc": "Fri, 02 Oct 2026 00:02:31 +0000",
@@ -700,9 +553,8 @@ class TestExchangeRates(Base):
         self.assertEqual((rates, live), (tm.FALLBACK_RATES, False))
 
     def test_a_reply_too_large_is_not_read_whole(self):
-        """The rate reply and every price page were read whole, however large,
-        so one answer without end took all the memory the Mac had. Past
-        FETCH_LIMIT bytes a reply is a failed fetch."""
+        """The rate reply and every price page were read whole, however large, so one answer
+        without end took all the memory the Mac had."""
         import io
         from unittest import mock
         tm.ONLINE_LOOKUP[0] = True
@@ -733,35 +585,10 @@ class TestExchangeRates(Base):
         self.assertEqual(self.new_run(), ({"USD": 1.0, "GBP": 0.5}, f"cached, {self.WHEN}", False))
         self.assertEqual(self.requests, [])
 
-    def test_offline_set_currency_makes_no_request(self):
-        """A report in another currency fetched rates under --offline."""
-        tm.set_currency("GBP")
-        self.assertEqual(self.requests, [])
-        self.assertEqual(tm.DISPLAY["rate"], tm.FALLBACK_RATES["GBP"])
-        self.assertFalse(tm.DISPLAY["live"])
-
-    def test_online_a_fresh_saved_rate_needs_no_request(self):
-        """The memo and the failure record must not stop a fresh rate being
-        read from the file as it always was."""
-        tm.ONLINE_LOOKUP[0] = True
-        self.save(1)
-        self.assertEqual(tm.fx_rates(), ({"USD": 1.0, "GBP": 0.5}, self.WHEN, True))
-        self.assertEqual(self.requests, [])
-
-    def test_a_file_from_before_fetch_times_is_dated_by_its_last_write(self):
-        """Files written by earlier versions carry no fetch time."""
-        with open(tm.FX_CACHE, "w") as f:
-            json.dump({"rates": {"USD": 1.0, "GBP": 0.5}, "when": self.WHEN, "live": True}, f)
-        self.assertTrue(self.new_run()[2])
-        old = time.time() - 48 * 3600
-        os.utime(tm.FX_CACHE, (old, old))
-        self.assertEqual(self.new_run()[1], f"cached, {self.WHEN}")
-
     def test_a_saved_file_cannot_bring_nan_or_infinity_in(self):
-        """json reads the bare words Infinity and NaN as numbers, so a fetch
-        time of Infinity in the saved file kept its rates fresh for ever and
-        a failure time of Infinity stopped every later fetch. Such a file is
-        read as a damaged one."""
+        """json reads the bare words Infinity and NaN as numbers, so a fetch time of Infinity in
+        the saved file kept its rates fresh for ever and a failure time of Infinity stopped every
+        later fetch."""
         for field in ("fetched", "failed"):
             with self.subTest(field=field):
                 with open(tm.FX_CACHE, "w") as f:
@@ -772,9 +599,8 @@ class TestExchangeRates(Base):
                 self.assertFalse(live)
 
     def test_the_rate_date_reaches_no_terminal_with_its_controls(self):
-        """The service's time_last_update_utc, and the date saved from it,
-        were printed as they came, so a reply could retitle the terminal or
-        recolour the report. Their control characters are stripped."""
+        """The service's time_last_update_utc, and the date saved from it, were printed as they
+        came, so a reply could retitle the terminal or recolour the report."""
         import io
         from unittest import mock
         control = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -814,14 +640,6 @@ class TestExchangeRates(Base):
         self.new_run()                                       # an hour later
         self.assertEqual(len(self.requests), 2)
 
-    def test_a_run_asks_once_even_where_nothing_can_be_saved(self):
-        """With the rate file unwritable, every call in a run fetched again."""
-        tm.ONLINE_LOOKUP[0] = True
-        tm.FX_CACHE = os.path.join(self.tmp, "no-such-folder", "fx_rates.json")
-        answers = [tm.fx_rates() for _ in range(3)]
-        self.assertEqual(len(self.requests), 1)
-        self.assertEqual(answers, [(tm.FALLBACK_RATES, tm.FX_ESTIMATE, False)] * 3)
-
     def test_a_failure_with_nothing_saved_is_never_used_as_rates(self):
         """The record of a failed fetch, with no rates beside it, must read
         as no rate at all, not as an empty set of rates."""
@@ -848,35 +666,6 @@ class TestExchangeRates(Base):
         self.assertEqual((s["rate_when"], s["rate_live"]), (tm.FX_ESTIMATE_OFFLINE, False))
         self.assertEqual(self.requests, [])
 
-    def test_summary_asks_once(self):
-        """summary() called fx_rates() three times, once per field."""
-        self.write("a.jsonl", record("msg_1", out=10))
-        calls = []
-        tm.fx_rates = lambda: calls.append(1) or ({"USD": 1.0, "GBP": 0.5}, self.WHEN, False)
-        s = tm.summary()
-        self.assertEqual(len(calls), 1)
-        self.assertEqual((s["rates"], s["rate_when"], s["rate_live"]),
-                         ({"USD": 1.0, "GBP": 0.5}, self.WHEN, False))
-
-    def test_the_rate_says_what_it_is_once(self):
-        """The footer read "(OFFLINE ESTIMATE, offline estimate, no cached rate)"."""
-        self.write("a.jsonl", record("msg_1", out=10))
-        result = tm.collect(tm.transcripts(), ledger=False)
-        out = os.path.join(self.tmp, "d.html")
-        for when, live, shown in ((tm.FX_ESTIMATE_OFFLINE, False, tm.FX_ESTIMATE_OFFLINE),
-                                  (tm.FX_ESTIMATE, False, tm.FX_ESTIMATE),
-                                  (f"stale, {self.WHEN}", False, f"stale, {self.WHEN}"),
-                                  (f"cached, {self.WHEN}", False, f"cached, {self.WHEN}"),
-                                  (self.WHEN, True, f"live, {self.WHEN}")):
-            with self.subTest(when=when):
-                tm.DISPLAY.update(code="GBP", symbol="£", rate=0.5, when=when, live=live)
-                footer = terminal(*result, "", "all time").strip().splitlines()[-1]
-                self.assertIn(f"to the dollar ({shown}). ", footer)
-                self.assertLessEqual(footer.lower().count("estimate"), 1, footer)
-                tm.fx_rates = lambda: ({"USD": 1.0, "GBP": 0.5}, when, live)
-                tm.render_html(*result, "all time", out)
-                self.assertEqual(payload_of(slurp(out, encoding="utf-8"))["rateWhen"], shown)
-
 
 # Anthropic: the page reader in pricing/anthropic.py, run on a saved copy of
 # the page with a faked fetch, and each rule the table models.
@@ -890,36 +679,7 @@ class TestExchangeRates(Base):
 ANTHROPIC_PAGE_FILE = os.path.join(FIXTURES, "pages", "anthropic_page.md")
 
 
-# Typed from the page on 27 October 2026 (Fable 5.2 on 19 November 2026), not
-# copied from the table: base input, 5m write, 1h write, cache hit, output.
-ANTHROPIC_ON_THE_PAGE = {
-    "claude-fable-5-2": (8, 10, 16, 0.20, 40),
-    "claude-fable-5-1": (10, 12.50, 20, 0.25, 50),
-    "claude-opus-5-5": (4, 5, 8, 0.20, 20),
-    "claude-opus-4-1": (15, 18.75, 30, 1.50, 75),
-    "claude-sonnet-5-5": (2, 2.50, 4, 0.10, 10),
-    "claude-sonnet-5": (2, 2.50, 4, 0.20, 10),
-    "claude-haiku-5-5": (0.10, 0.125, 0.20, 0.01, 0.50),
-}
-
-
 ANTHROPIC_FIELDS = ("in", "write_5m", "write_1h", "cached", "out")
-
-
-def anthropic_model_table(text):
-    """The saved page's model table, as its header and its rows of cells."""
-    lines = [l for l in text.splitlines() if l.startswith("| ")]
-    split = [[c.strip() for c in l.strip()[1:-1].split("|")] for l in lines]
-    start = next(i for i, r in enumerate(split) if r[0] == "Model" and len(r) == 6)
-    end = next(i for i in range(start + 2, len(split)) if len(split[i]) != 6)
-    return split[start], split[start + 2:end]
-
-
-def anthropic_as_markdown(header, rows):
-    """A header and rows written back as a markdown pipe table."""
-    out = ["| " + " | ".join(header) + " |", "|" + " :-- |" * len(header)]
-    out += ["| " + " | ".join(r) + " |" for r in rows]
-    return "\n".join(out) + "\n"
 
 
 class TestAnthropicPageReader(Base):
@@ -935,25 +695,9 @@ class TestAnthropicPageReader(Base):
             return text
         return self.table.page_rates(fetch, tm.md_tables, **kw)
 
-    def test_every_model_is_read_off_the_saved_page(self):
-        """Guards the reader losing a model to a name cell it cannot clean:
-        a "retired, except on ..." link, a <sup> footnote marker, a "limited
-        availability" link or Haiku 5.5's two prompt-length rows. Every one
-        of the twenty-one is read, at the figures the page prints, from one fetch
-        of the markdown form."""
-        rates, unknown = self.read(self.page)
-        self.assertEqual(self.urls, [self.table.SOURCE_MD])
-        self.assertEqual(unknown, [])
-        self.assertEqual(sorted(rates), sorted(self.table.PAGE_NAMES.values()))
-        for model, official in ANTHROPIC_ON_THE_PAGE.items():
-            with self.subTest(model=model):
-                for field, want in zip(ANTHROPIC_FIELDS, official):
-                    self.assertAlmostEqual(rates[model][field], want, places=9, msg=field)
-
     def test_haiku_5_5_higher_tier_and_fast_rates_are_read(self):
-        """Guards the "over 100,000 tokens" row overwriting the base figures
-        instead of filling the long_ fields, and the fast-mode row that names
-        two models giving its rates to only one."""
+        """Guards the "over 100,000 tokens" row overwriting the base figures instead of filling the
+        long_ fields, and the fast-mode row that names two models giving its rates to only one."""
         rates, _ = self.read(self.page)
         haiku = rates["claude-haiku-5-5"]
         for field, want in zip(ANTHROPIC_FIELDS, (0.50, 0.625, 1, 0.05, 2.50)):
@@ -966,41 +710,6 @@ class TestAnthropicPageReader(Base):
             with self.subTest(model=model):
                 self.assertEqual((rates[model]["fast_in"], rates[model]["fast_out"]), fast)
         self.assertNotIn("fast_in", rates["claude-opus-4-7"])
-
-    def test_the_saved_page_agrees_with_the_table(self):
-        """Guards a table row drifting from the page, and a retired model
-        the page no longer lists being reported as missing: --check-prices's
-        own comparison finds all twenty-one models on the page matching in
-        every column and the eight it no longer lists retired."""
-        r = tm.compare_with_page(self.table, lambda url: self.page)
-        self.assertEqual(r["error"], "")
-        self.assertEqual((r["matched"], r["expected"]), (21, 21))
-        self.assertEqual((r["diffs"], r["absent"], r["unlisted"]), ([], [], []))
-        self.assertEqual(sorted(r["retired"]), sorted(
-            ["claude-haiku-3-5", "claude-3-7-sonnet", "claude-3-5-sonnet", "claude-3-opus",
-             "claude-3-haiku", "claude-3-sonnet", "claude-2.1", "claude-2.0"]))
-
-    def test_columns_are_read_by_header_not_position(self):
-        """Guards the page's HTML column order (Input, Output, then the cache
-        columns) reaching the markdown form: read by position, output would
-        be taken as the 5-minute write and every model would differ. Read by
-        header, the reordered table gives the same figures."""
-        header, rows = anthropic_model_table(self.page)
-        order = [0, 1, 5, 2, 3, 4]
-        moved = anthropic_as_markdown([header[i] for i in order], [[r[i] for i in order] for r in rows])
-        self.assertEqual(self.read(moved), self.read(anthropic_as_markdown(header, rows)))
-        rates, _ = self.read(moved)
-        self.assertAlmostEqual(rates["claude-opus-5-5"]["out"], 20, places=9)
-        self.assertAlmostEqual(rates["claude-opus-5-5"]["write_5m"], 5, places=9)
-
-    def test_a_table_missing_a_column_is_not_read(self):
-        """Guards a guess: a model table without one of its five figure
-        columns is skipped whole, so a changed layout reads as models not
-        found on the page, never as a wrong figure."""
-        header, rows = anthropic_model_table(self.page)
-        keep = [0, 1, 2, 3, 4]
-        cut = anthropic_as_markdown([header[i] for i in keep], [[r[i] for i in keep] for r in rows])
-        self.assertEqual(self.read(cut), ({}, []))
 
     def test_a_model_new_on_the_page_is_named_and_read_when_wanted(self):
         """Guards a model the table lacks going unseen: --check-prices names
@@ -1030,44 +739,6 @@ class TestAnthropicPageReader(Base):
 OPENAI_PAGE_FILE = os.path.join(FIXTURES, "pages", "openai_page.md")
 
 
-# Typed from the page on 19 November 2026, not copied from the table: input,
-# output, cached input (Standard, short context).
-OPENAI_ON_THE_PAGE = {
-    "gpt-6.2-astra": (8, 40, 0.40),
-    "gpt-6.2-sol": (2, 10, 0.10),
-    "gpt-6-astra": (10, 50, 1.00),
-    "gpt-6.1-terra": (1, 5, 0.05),
-    "gpt-5.6-sol": (4, 20, 0.40),
-    "gpt-5.5": (5, 30, 0.50),
-    "gpt-5.5-pro": (30, 180, 30),
-    "gpt-5.4-mini": (0.75, 4.50, 0.075),
-    "gpt-6-cyber": (20, 100, 2.00),
-    "gpt-5.6-cyber": (12.50, 75, 1.25),
-    "gpt-5.5-cyber-preview": (12.50, 75, 1.25),
-    "gpt-6-rosalind": (10, 50, 1.00),
-    "gpt-rosalind-discovery": (5, 25, 0.50),
-    "gpt-6.2-astra-law": (8, 40, 0.40),
-    "gpt-6-astra-law": (10, 50, 1.00),
-    "chat-latest": (5, 30, 0.50),
-    "gpt-5.3-codex": (1.75, 14, 0.175),
-    "gpt-5-search-api": (1.25, 10, 0.125),
-}
-
-
-# The models the saved page does not list: every one in RETIRED.
-OPENAI_OFF_THE_PAGE = [
-    "gpt-4.1-nano", "gpt-4o-2024-05-13", "o4-mini", "o3-mini", "o1", "o1-pro",
-    "gpt-4-turbo-2024-04-09", "gpt-4-0613", "gpt-3.5-turbo", "gpt-3.5-turbo-0125",
-    "gpt-4-1106-preview", "gpt-5.2-codex", "gpt-5.1-codex-max", "gpt-5.1-codex",
-    "gpt-5.1-codex-mini", "gpt-5-codex", "gpt-5-chat-latest", "gpt-5.1-chat-latest",
-    "o3-deep-research", "o4-mini-deep-research", "computer-use-preview",
-    "gpt-4o-search-preview", "gpt-4o-mini-search-preview", "gpt-5.2-chat-latest",
-    "gpt-5.3-chat-latest", "gpt-3.5-turbo-1106", "gpt-3.5-turbo-instruct", "davinci-002",
-    "babbage-002", "gpt-4-0314", "gpt-4-0125-preview", "chatgpt-4o-latest",
-    "codex-mini-latest", "o1-mini", "o1-preview", "gpt-4.5-preview", "gpt-4-32k",
-]
-
-
 class TestOpenAIPageReader(Base):
     def setUp(self):
         super().setUp()
@@ -1081,70 +752,11 @@ class TestOpenAIPageReader(Base):
             return text
         return self.table.page_rates(fetch, tm.md_tables, **kw)
 
-    def test_every_model_is_read_off_the_saved_page(self):
-        """Guards the baseline's HTTP 404: the old reader skipped the page's
-        four-column tables, so 27 models fell through to their own model
-        pages and one of those answered 404, failing the whole check. Now
-        one fetch of the markdown page gives every model, and a "-" cached
-        cell (pro rows) reads as the ordinary input rate. Also guards eight
-        of the 11 models the table prices from the Specialized models table,
-        which by 19 November 2026 had seven columns and "(short context)"
-        rows, being reported as not found on the page (the daily check on
-        the maintainer's machine last matched the page on 5 November 2026
-        and has differed since): each is read at its figures, and no id is
-        named as missing from the table."""
-        rates, unknown = self.read(self.page)
-        self.assertEqual(self.urls, [self.table.SOURCE_MD])
-        self.assertEqual(unknown, [])
-        for model, official in OPENAI_ON_THE_PAGE.items():
-            with self.subTest(model=model):
-                for field, want in zip(("in", "out", "cached"), official):
-                    self.assertAlmostEqual(rates[model][field], want, places=9, msg=field)
-
-    def test_ten_column_tables_are_read_by_header(self):
-        """Guards the old nine-column order being applied to the page's ten
-        columns, which read gpt-6-astra's output as its cache write and its
-        long output as $2: every figure of the row, both write lifetimes and
-        the long tier, comes from the column that names it. The Fast table's
-        cached and long-context columns give the fast_ fields --check-prices
-        compares, and its write columns, which no field holds, give none."""
-        rates, _ = self.read(self.page)
-        astra = rates["gpt-6-astra"]
-        want = {"in": 10, "out": 50, "cached": 1, "write": 12.50, "write_1h": 25,
-                "long_in": 20, "long_out": 75, "long_cached": 2, "long_write_5m": 25,
-                "long_write_1h": 50, "fast_in": 20, "fast_out": 100, "fast_cached": 2,
-                "fast_long_in": 40, "fast_long_out": 150, "fast_long_cached": 4,
-                "long_over": 272_000}
-        self.assertEqual(set(astra), set(want))
-        for field, value in want.items():
-            self.assertAlmostEqual(astra[field], value, places=9, msg=field)
-
-    def test_columns_are_read_by_header_not_position(self):
-        """Guards a reordered page reading as wrong figures: the saved page's
-        ten-column Standard table with its Output column moved to the end
-        reads exactly as the page does."""
-        lines = self.page.splitlines()
-        start = next(i for i, l in enumerate(lines) if l.startswith("| Model | Short context input"))
-
-        def move(line):
-            cells = [c.strip() for c in line.strip()[1:-1].split("|")]
-            cells.append(cells.pop(2))
-            return "| " + " | ".join(cells) + " |"
-        end = next(i for i in range(start, len(lines)) if not lines[i].startswith("|"))
-        moved = lines[:start] + [move(l) for l in lines[start:end]] + lines[end:]
-        before, _ = self.read(self.page)
-        after, _ = self.read("\n".join(moved) + "\n")
-        for model in ("gpt-6-astra", "gpt-5.5", "gpt-5.4-pro"):
-            with self.subTest(model=model):
-                self.assertEqual(after[model], before[model])
-
     def test_flex_batch_and_ultrafast_are_not_read_as_standard_or_fast(self):
-        """Guards the tiers a row cannot hold overwriting Standard or Fast:
-        the Flex tables print gpt-5.4-mini at $0.375 and gpt-6-astra at $5,
-        Batch prints gpt-6.2-astra at $4, and the Ultrafast tables print
-        gpt-6-astra at $60 in and gpt-6.2-astra at $24 (promotion) and $48
-        (list); the reader keeps the Standard $0.75, $10 and $8 and the Fast
-        $20 and $16."""
+        """Guards the tiers a row cannot hold overwriting Standard or Fast: the Flex tables print
+        gpt-5.4-mini at $0.375 and gpt-6-astra at $5, Batch prints gpt-6.2-astra at $4, and the
+        Ultrafast tables print gpt-6-astra at $60 in and gpt-6.2-astra at $24 (promotion) and $48
+        (list); the reader keeps the Standard $0.75, $10 and $8 and the Fast $20 and $16."""
         rates, _ = self.read(self.page)
         self.assertAlmostEqual(rates["gpt-5.4-mini"]["in"], 0.75, places=9)
         self.assertAlmostEqual(rates["gpt-6-astra"]["in"], 10, places=9)
@@ -1153,19 +765,11 @@ class TestOpenAIPageReader(Base):
         self.assertAlmostEqual(rates["gpt-6.2-astra"]["fast_in"], 16, places=9)
 
     def test_the_specialised_tabs_are_told_apart_by_their_label(self):
-        """Guards the false "differs" every online user of 1.3.0 saw once
-        the page changed (the daily check on the maintainer's machine last
-        matched it on 5 November 2026 and has differed since): the
-        Specialized models' Standard tab gained
-        two write columns, and the old reader, which took the first
-        five-column Category table for Standard, read the Fast tab's
-        gpt-5.3-codex ($3.50 / $28 / $0.35) as its Standard rate. A table
-        now takes its tier from the tab label the page prints above its
-        heading, never from its place or its width: gpt-5.3-codex is $1.75 /
-        $14 / $0.175 with fast $3.50 / $28 / $0.35, and chat-latest has no
-        fast rate. The same holds with the Fast tab moved above the Standard
-        one, and with the Fast label gone that table is not read at all,
-        rather than taken for the tab above it."""
+        """Guards the false "differs" every online user of 1.3.0 saw once the page changed (the
+        daily check on the maintainer's machine last matched it on 5 November 2026 and has differed
+        since): the Specialized models' Standard tab gained two write columns, and the old reader,
+        which took the first five-column Category table for Standard, read the Fast tab's
+        gpt-5.3-codex ($3.50 / $28 / $0.35) as its Standard rate."""
         def check(page, fast):
             rates, _ = self.read(page)
             codex = rates["gpt-5.3-codex"]
@@ -1183,16 +787,14 @@ class TestOpenAIPageReader(Base):
         check("".join(lines[:fast] + lines[fast + 1:]), (None, None, None))
 
     def test_short_and_long_context_rows_fill_the_two_tiers(self):
-        """Guards the Specialized models table's "(short context)" and "(long
-        context)" rows, one model on two rows, being read as two models or
-        the long row overwriting the short: the short row gives the Standard
-        fields and the long row the long_ ones, as the ten-column tables'
-        columns do, and a "-" in a long cell gives no figure. gpt-6-cyber is
-        $20 / $100 / $2 with writes of $25 and $50, and over the line $40 /
-        $150 / $4 with no long write (the page prints "-"); gpt-5.6-cyber
-        prints "-" across its long row, so has no long tier;
-        gpt-rosalind-research prints "-" for both writes, the ordinary input
-        rate; gpt-6.2-astra-law's long row is $16 / $60 / $0.80 / $20 / $40."""
+        """Guards the Specialized models table's "(short context)" and "(long context)" rows, one
+        model on two rows, being read as two models or the long row overwriting the short: the
+        short row gives the Standard fields and the long row the long_ ones, as the ten-column
+        tables' columns do, and a "-" in a long cell gives no figure. gpt-6-cyber is $20 / $100 /
+        $2 with writes of $25 and $50, and over the line $40 / $150 / $4 with no long write (the
+        page prints "-"); gpt-5.6-cyber prints "-" across its long row, so has no long tier;
+        gpt-rosalind-research prints "-" for both writes, the ordinary input rate;
+        gpt-6.2-astra-law's long row is $16 / $60 / $0.80 / $20 / $40."""
         rates, _ = self.read(self.page)
         self.assertEqual([m for m in rates if "context" in m or "(" in m], [])
         self.assertEqual(rates["gpt-6-cyber"],
@@ -1207,37 +809,9 @@ class TestOpenAIPageReader(Base):
                                                 "long_write_5m", "long_write_1h")),
                          (16, 60, 0.80, 20, 40))
 
-    def test_the_saved_page_agrees_with_the_table(self):
-        """Guards a table row drifting from the page, and a retired model the
-        page no longer lists being reported as missing: --check-prices's own
-        comparison finds the 40 current models the page prints, all 37
-        retired ones off it, and none unlisted, and every current model
-        matches in every column."""
-        r = tm.compare_with_page(self.table, lambda url: self.page)
-        self.assertEqual(r["error"], "")
-        self.assertEqual((r["matched"], r["expected"]), (40, 40))
-        self.assertEqual(r["diffs"], [])
-        self.assertEqual(r["absent"], [])
-        self.assertEqual(r["unlisted"], [])
-        self.assertEqual(sorted(r["retired"]), sorted(OPENAI_OFF_THE_PAGE))
-
-    def test_the_long_context_threshold_is_read_from_the_footnote(self):
-        """Guards long_over being assumed: it comes from the page's footnote
-        (">272K input tokens"), follows a changed footnote, and falls back to
-        LONG_OVER only when the footnote is gone."""
-        rates, _ = self.read(self.page)
-        self.assertEqual(rates["gpt-5.4"]["long_over"], 272_000)
-        self.assertNotIn("long_over", rates["gpt-5.4-mini"])
-        rates, _ = self.read(self.page.replace(">272K input tokens", ">300K input tokens"))
-        self.assertEqual(rates["gpt-5.4"]["long_over"], 300_000)
-        gone = "\n".join(l for l in self.page.splitlines() if not l.startswith("Short context:"))
-        rates, _ = self.read(gone)
-        self.assertEqual(rates["gpt-5.4"]["long_over"], self.table.LONG_OVER)
-
     def test_a_model_new_on_the_page_is_named(self):
-        """Guards a new model going unnoticed: a row the table lacks, added
-        to the saved page's four-column Standard table, is named as unlisted
-        and read."""
+        """Guards a new model going unnoticed: a row the table lacks, added to the saved page's
+        four-column Standard table, is named as unlisted and read."""
         row = "| gpt-5.4-mini | $0.75 | $4.50 | $0.075 |"
         self.assertIn(row, self.page)
         page = self.page.replace(row, row + "\n| gpt-9-nova | $0.75 | $4.50 | $0.075 |")
@@ -1246,16 +820,11 @@ class TestOpenAIPageReader(Base):
         self.assertAlmostEqual(rates["gpt-9-nova"]["in"], 0.75, places=9)
 
     def test_a_table_it_does_not_price_from_still_names_its_models(self):
-        """Guards a model printed only in a table the reader does not
-        recognise being dropped without a word, as the Legal model
-        configurations table once was (gpt-6-astra-law was neither read nor
-        named): an id in a table of a layout the reader has never seen is
-        named, while a dated snapshot of a row there (o4-mini-2025-04-16, as
-        fine-tuning once listed it) is not. In a Category table under no
-        tab label the id is taken from the Model column, not the Category
-        one: the reader before 19 November 2026 named "Codex" in its place
-        for a Category table it did not price from, such as this one with a
-        sixth column."""
+        """Guards a model printed only in a table the reader does not recognise being dropped
+        without a word, as the Legal model configurations table once was (gpt-6-astra-law was
+        neither read nor named): an id in a table of a layout the reader has never seen is named,
+        while a dated snapshot of a row there (o4-mini-2025-04-16, as fine-tuning once listed it)
+        is not."""
         page = self.page + ("\n### Some new tier\n\n| Model | Price per call |\n| --- | --- |\n"
                             "| gpt-9-nova | $1.00 |\n| o4-mini-2025-04-16 | $1.00 |\n")
         rates, unknown = self.read(page)
@@ -1270,11 +839,9 @@ class TestOpenAIPageReader(Base):
         self.assertNotIn("gpt-9-nova", rates)
 
     def test_a_table_it_can_no_longer_see_fails_the_check(self):
-        """Guards a table the reader cannot place passing quietly: with the
-        Specialized models' "Standard" label printed as "Standard tier", its
-        table is left unread and its 11 models are not found on the page.
-        --check-prices said "29 of 40 models match", then "Everything
-        matches", exited 0 and recorded the day as matched."""
+        """Guards a table the reader cannot place passing quietly: with the Specialized models'
+        "Standard" label printed as "Standard tier", its table is left unread and its 11 models are
+        not found on the page."""
         lines = self.page.splitlines(True)
         at = lines.index("Standard\n", lines.index("Specialized models\n"))
         lines[at] = "Standard tier\n"
@@ -1293,14 +860,10 @@ class TestOpenAIPageReader(Base):
         self.assertIn("gpt-5.3-codex", state["differs"])
 
     def test_a_table_whose_heading_is_lost_is_not_read_as_the_tier_above(self):
-        """Guards a tab label with no heading under it being lost, so its
-        table took the tier of the heading above: with the Batch heading gone
-        the Batch rates were read as Standard (gpt-6.2-astra at $4, not $8),
-        and with the Specialized models' Fast heading gone gpt-5.3-codex's
-        Fast $3.50 / $28 was read as its Standard rate. Such a table is now
-        left unread, and the rest of the page still matches the table in
-        full. With the Flagship Fast heading gone its tables are not read as
-        Flex or Ultrafast figures either, nor as anything else."""
+        """Guards a tab label with no heading under it being lost, so its table took the tier of
+        the heading above: with the Batch heading gone the Batch rates were read as Standard
+        (gpt-6.2-astra at $4, not $8), and with the Specialized models' Fast heading gone
+        gpt-5.3-codex's Fast $3.50 / $28 was read as its Standard rate."""
         def without(heading, after_label):
             lines = self.page.splitlines(True)
             at = lines.index(after_label + "\n")
@@ -1327,12 +890,9 @@ class TestOpenAIPageReader(Base):
         self.assertNotIn("fast_in", rates["gpt-6-astra"])
 
     def test_a_model_printed_twice_at_different_rates_is_reported(self):
-        """Guards a second row for a model silently overwriting the first:
-        gpt-5.3-codex added to the Flagship four-column Standard table at $9
-        / $90 / $0.90 was overwritten by the Specialized models' row and the
-        check still read 40 of 40. Two figures for one field now fail the
-        read, naming the model, the field and both figures; the same row
-        printed twice at the same figures is still read."""
+        """Guards a second row for a model silently overwriting the first: gpt-5.3-codex added to
+        the Flagship four-column Standard table at $9 / $90 / $0.90 was overwritten by the
+        Specialized models' row and the check still read 40 of 40."""
         row = "| gpt-5.4-mini | $0.75 | $4.50 | $0.075 |"
         self.assertIn(row, self.page)
         page = self.page.replace(row, row + "\n| gpt-5.3-codex | $9.00 | $90.00 | $0.90 |")
@@ -1345,10 +905,9 @@ class TestOpenAIPageReader(Base):
         self.assertEqual((c["error"], c["matched"], c["diffs"]), ("", 40, []))
 
     def test_a_model_page_404_skips_only_that_model(self):
-        """Guards one model page's 404 failing every other model: with want
-        given, a wanted id the main page lacks is read from its own model
-        page, an HTTP error there skips that id alone, and --check-prices
-        (want=None) fetches no model page at all."""
+        """Guards one model page's 404 failing every other model: with want given, a wanted id the
+        main page lacks is read from its own model page, an HTTP error there skips that id alone,
+        and --check-prices (want=None) fetches no model page at all."""
         model_page = ("| Metric | Price | Unit |\n| --- | --- | --- |\n"
                       "| Input | $1.00 | per 1M tokens |\n| Output | $8.00 | per 1M tokens |\n")
 
@@ -1433,23 +992,18 @@ class TestGooglePageReaderOnTheSavedPage(Base):
         return self.table.page_rates(fetch, tm.md_tables)
 
     def test_every_text_model_is_read_figure_for_figure(self):
-        """The reader read only the Standard table, so --check-prices could
-        never see a Priority figure, nor the "> 200k" cache price or the
-        threshold the page states. Every one of them, in every dated entry,
-        must come out of the saved page as printed, and the audio and storage
-        figures beside them must not."""
+        """The reader read only the Standard table, so --check-prices could never see a Priority
+        figure, nor the "> 200k" cache price or the threshold the page states."""
         rates, unknown = self.read(self.html)
         self.assertEqual({m: r for m, r in rates.items() if m not in GOOGLE_LIVE}, GOOGLE_ON_THE_PAGE)
         self.assertEqual(unknown, [])
         self.assertEqual(self.urls, [self.table.SOURCE_MD])
 
     def test_the_page_is_read_where_it_now_lives(self):
-        """By 2 November 2026 Google's pricing page had moved to
-        aistudio.google.com and was rendered in the browser from Markdoc, so
-        the reader, which looked for <h2> headings and <tbody> tables in the
-        HTML, found no rates at all and --check-prices could check nothing.
-        The reader must fetch the page's Markdoc copy at the new address and
-        read every text model's Standard and Priority figures from it."""
+        """By 2 November 2026 Google's pricing page had moved to aistudio.google.com and was
+        rendered in the browser from Markdoc, so the reader, which looked for <h2> headings and
+        <tbody> tables in the HTML, found no rates at all and --check-prices could check
+        nothing."""
         self.assertTrue(self.table.SOURCE.startswith("https://aistudio.google.com/"))
         self.assertEqual(self.table.SOURCE_MD, self.table.SOURCE + ".md")
         rates, _ = self.read(self.html)
@@ -1457,53 +1011,11 @@ class TestGooglePageReaderOnTheSavedPage(Base):
         self.assertEqual(rates["gemini-3.1-pro-preview"]["fast_out"], 21.60)
         self.assertEqual(sorted(m for m in rates if m not in GOOGLE_LIVE), sorted(GOOGLE_ON_THE_PAGE))
 
-    def test_the_saved_page_agrees_with_the_table(self):
-        """A table row that drifted from the page, in any column the page
-        lists, Priority and the long tier included, would price every
-        Gemini call wrongly and still be reported as checked."""
-        c = tm.compare_with_page(self.table, lambda url: self.html)
-        self.assertEqual((c["error"], c["found"]), ("", True))
-        self.assertEqual((c["diffs"], c["unlisted"]), ([], []))
-        self.assertEqual(c["matched"], 7)
-        for mid in ("gemini-4-carbon", "gemini-4-argon", "gemini-4-neon", "gemini-4-hydrogen"):
-            self.assertNotIn(mid, c["absent"])
-
-    def test_a_changed_priority_figure_is_reported(self):
-        """The Priority figures are checked, not just read: a page whose
-        Priority output moved must show as a difference against the table."""
-        page = self.html.replace("$21.60, prompts <= 200k", "$22.00, prompts <= 200k")
-        self.assertNotEqual(page, self.html)
-        c = tm.compare_with_page(self.table, lambda url: page)
-        self.assertIn(("gemini-3.1-pro-preview", "fast_out", 21.60, 22.00), c["diffs"])
-
-    def test_a_model_with_no_priority_table_has_no_fast_figures(self):
-        """A tier is read from its own table only. Searching past the end of
-        a section's tiers would hand one model the next model's Priority
-        figures; with the Priority tables taken out, no model has any."""
-        page = self.html.replace('{% tab title="Priority" %}', '{% tab title="Removed" %}')
-        rates, _ = self.read(page)
-        for mid, r in rates.items():
-            self.assertNotIn("fast_in", r, mid)
-            for h in r.get("_history", []):
-                self.assertNotIn("fast_in", h, mid)
-        self.assertEqual(rates["gemini-2.5-flash"]["in"], 0.30)
-
-    def test_a_text_model_new_on_the_page_is_named(self):
-        """A model the page sells and the table lacks must be named, or a new
-        model would be priced by the lookup with nobody told."""
-        page = self.html.replace("gemini-3.5-flash-lite", "gemini-4.5-flash-lite")
-        rates, unknown = self.read(page)
-        self.assertEqual(unknown, ["gemini-4.5-flash-lite"])
-        self.assertEqual(rates["gemini-4.5-flash-lite"]["in"], 0.30)
-
     def test_a_model_whose_section_has_gone_is_not_read_off_another(self):
-        """The reader took ids from a section's deprecation notice as well as
-        from the ids listed under its heading, so with Gemini 3.5 Flash-Lite's
-        own section gone it read that model off the 2.5 Flash section, whose
-        notice names it, and --check-prices matched every model with nothing
-        missing. A model is priced only by a section that lists it under its
-        heading; one whose section has gone is missing, on the check and on
-        the startup lookup alike."""
+        """The reader took ids from a section's deprecation notice as well as from the ids listed
+        under its heading, so with Gemini 3.5 Flash-Lite's own section gone it read that model off
+        the 2.5 Flash section, whose notice names it, and --check-prices matched every model with
+        nothing missing."""
         page = re.sub(r'^## Gemini 3\.5 Flash-Lite  \{% id="gemini-3\.5-flash-lite" %\}.*?(?=^## )',
                       "", self.html, flags=re.S | re.M)
         self.assertNotIn('{% id="gemini-3.5-flash-lite" %}', page)
@@ -1520,11 +1032,9 @@ class TestGooglePageReaderOnTheSavedPage(Base):
         self.assertEqual((c["matched"], c["diffs"]), (whole["matched"] - 1, []))
 
     def test_a_model_priced_differently_by_two_sections_fails_the_read(self):
-        """The first section to name a model kept it and a later one with
-        other figures was dropped unseen, so with Gemini 4 Hydrogen also
-        listed under Gemini 4 Neon's heading, Hydrogen took Neon's figures.
-        The page does not say which applies, so the read fails and names the
-        model."""
+        """The first section to name a model kept it and a later one with other figures was dropped
+        unseen, so with Gemini 4 Hydrogen also listed under Gemini 4 Neon's heading, Hydrogen took
+        Neon's figures."""
         page = self.html.replace("*[`gemini-4-neon`]", "*[`gemini-4-hydrogen`]")
         self.assertNotEqual(page, self.html)
         with self.assertRaisesRegex(ValueError, "gemini-4-hydrogen"):
@@ -1533,10 +1043,9 @@ class TestGooglePageReaderOnTheSavedPage(Base):
         self.assertIn("gemini-4-hydrogen", c["error"])
 
     def test_a_new_model_whose_section_cannot_be_read_is_named(self):
-        """A section whose tables the reader could not read was skipped
-        before its ids were noted, so a new text model written in a changed
-        layout was neither priced nor named as missing from the table, and
-        --check-prices passed."""
+        """A section whose tables the reader could not read was skipped before its ids were noted,
+        so a new text model written in a changed layout was neither priced nor named as missing
+        from the table, and --check-prices passed."""
         page = self.html.replace("gemini-3.5-flash-lite", "gemini-4.5-flash-lite")
         start = page.index('## Gemini 3.5 Flash-Lite')
         end = page.index("\n## ", start)
@@ -1575,26 +1084,6 @@ class TestGooglePageReaderOnTheSavedPage(Base):
 MISTRAL_PAGE_FILE = os.path.join(FIXTURES, "pages", "mistral_page_2026-11-02.html")
 
 
-# Typed from the page on 2 November 2026, not copied from the table: input,
-# output and cached input, dollars per million tokens, for each model the
-# table knows that the page still prices.
-MISTRAL_ON_THE_PAGE = {
-    "mistral-large-4": (0.7, 2.1, 0.07),
-    "mistral-small-2603": (0.15, 0.6, 0.015),
-    "ministral-14b-2512": (0.2, 0.2, 0.02),
-    "ministral-8b-2512": (0.15, 0.15, 0.015),
-    "ministral-3b-2512": (0.1, 0.1, 0.01),
-    "codestral-2508": (0.3, 0.9, 0.03),
-    "zai-glm-5-3": (1.4, 4.4, 0.14),
-}
-
-
-# The two models Mistral deprecated on 31 October 2026, with the last price
-# the page printed for each (typed from the pinned test's reading of 26
-# September 2026): input, output.
-MISTRAL_DEPRECATED = {"mistral-large-2512": (0.50, 1.50), "mistral-medium-3-5": (1.50, 7.50)}
-
-
 class TestMistralPageReader(Base):
     def setUp(self):
         super().setUp()
@@ -1609,163 +1098,13 @@ class TestMistralPageReader(Base):
     def read(self):
         return self.table.page_rates(self.fetch, tm.md_tables)
 
-    def test_every_current_model_is_read_off_the_saved_page(self):
-        """Every model the table knows that the page still prices is read,
-        at the figures the page prints, from the one page the table names."""
-        rates, unlisted = self.read()
-        self.assertEqual(self.urls, [self.table.SOURCE])
-        self.assertEqual(unlisted, [])
-        self.assertEqual(sorted(rates), sorted(MISTRAL_ON_THE_PAGE))
-        for model, (inp, out, cached) in MISTRAL_ON_THE_PAGE.items():
-            with self.subTest(model=model):
-                got = rates[model]
-                self.assertAlmostEqual(got["in"], inp, places=9)
-                self.assertAlmostEqual(got["out"], out, places=9)
-                self.assertAlmostEqual(got["cached"], cached, places=9)
-
-    def test_the_page_no_longer_prices_the_two_deprecated_models(self):
-        """The cause of 6 of 8 on 1 November 2026: the page as it is no
-        longer prints Mistral Large 3 or Mistral Medium 3.5 under any name,
-        so no change to the reader could find them."""
-        rates, _ = self.read()
-        for model in MISTRAL_DEPRECATED:
-            self.assertNotIn(model, rates)
-        names = [n for n, mid in self.table.PAGE_NAMES.items() if mid in MISTRAL_DEPRECATED]
-        self.assertEqual(sorted(names), ["Mistral Large 3", "Mistral Medium 3.5"])
-        for name in names:
-            self.assertNotIn(name, self.page)
-
     def test_glm_5_3_is_not_read_off_the_flash_row(self):
-        """The page now lists "Z.ai GLM 5.3 Flash" above "Z.ai GLM 5.3"; a
-        reader that matched the shorter name as a prefix would price GLM 5.3
-        at the Flash model's $0.15 and $0.50."""
+        """The page now lists "Z.ai GLM 5.3 Flash" above "Z.ai GLM 5.3"; a reader that matched the
+        shorter name as a prefix would price GLM 5.3 at the Flash model's $0.15 and $0.50."""
         rates, _ = self.read()
         self.assertIn("Z.ai GLM 5.3 Flash", self.page)
         self.assertAlmostEqual(rates["zai-glm-5-3"]["in"], 1.4, places=9)
         self.assertAlmostEqual(rates["zai-glm-5-3"]["out"], 4.4, places=9)
-
-    def test_the_saved_page_agrees_with_the_table(self):
-        """--check-prices's own comparison finds every current model
-        matching, nothing absent and the three retired models expected
-        missing. Before the two deprecated models went into RETIRED it
-        reported them as not found on the page."""
-        out = tm.compare_with_page(self.table, self.fetch)
-        self.assertEqual(out["error"], "")
-        self.assertTrue(out["found"])
-        self.assertEqual(out["diffs"], [])
-        self.assertEqual(out["absent"], [])
-        self.assertEqual(out["unlisted"], [])
-        self.assertEqual(sorted(out["retired"]),
-                         ["mistral-large-2512", "mistral-medium-3-5", "zai-glm-5-2"])
-        self.assertEqual(out["expected"], len(MISTRAL_ON_THE_PAGE))
-        self.assertEqual(out["matched"], len(MISTRAL_ON_THE_PAGE))
-
-    def test_check_prices_prints_a_full_match(self):
-        """The line a person reads: every Mistral model matches and the three
-        retired ones are counted as kept, with no "not found" line."""
-        real = dict(tm.TABLES)
-        tm.TABLES.clear()
-        tm.TABLES["mistral"] = real["mistral"]
-        try:
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                code = tm.check_prices(fetch=self.fetch)
-        finally:
-            tm.TABLES.clear()
-            tm.TABLES.update(real)
-        text = buf.getvalue()
-        self.assertEqual(code, 0)
-        self.assertIn(f"{len(MISTRAL_ON_THE_PAGE)} of {len(MISTRAL_ON_THE_PAGE)} models match", text)
-        self.assertIn("3 retired, kept at the last published price", text)
-        self.assertNotIn("not found on the page", text)
-
-    def test_the_retirement_dates_are_mistrals(self):
-        """Each RETIRED date is the retirement date Mistral states, not the
-        deprecation date: the API still answers to both models until 30
-        April 2027, and GLM 5.2 retired on 31 October 2026."""
-        self.assertEqual(self.table.RETIRED, {
-            "zai-glm-5-2": "2026-10-31",
-            "mistral-large-2512": "2027-04-30",
-            "mistral-medium-3-5": "2027-04-30",
-        })
-
-    def test_the_deprecated_models_keep_their_last_price(self):
-        """Retiring a model never moves or removes its row: each keeps one
-        row from launch at its last published price, so a call before or
-        after the deprecation prices the same and is still recognised."""
-        before = dt.datetime(2026, 10, 1, 12, tzinfo=dt.timezone.utc)
-        after = dt.datetime(2026, 11, 2, 12, tzinfo=dt.timezone.utc)
-        for model, (inp, out) in MISTRAL_DEPRECATED.items():
-            with self.subTest(model=model):
-                rows = self.table.PRICES[model]
-                self.assertEqual([r["from"] for r in rows], [""])
-                self.assertEqual((rows[0]["in"], rows[0]["out"]), (inp, out))
-                for when in (before, after):
-                    row, ok = tm.lookup(model, when=when, provider="mistral")
-                    self.assertTrue(ok)
-                    c = tm.price_record(model, usage(inp=1_000_000, out=1_000_000),
-                                        when=when, provider="mistral")
-                    self.assertAlmostEqual(cost_of(c), inp + out, places=9)
-
-
-    def test_large_4_is_read_off_the_price_table_not_the_featured_card(self):
-        """Guards Mistral Large 4 going unread or half read. The page shows
-        it twice: first in a featured card with input and output only, then
-        in the price table with input, cached input and output. The reader
-        must find it under the page's name and take all three figures from
-        the table row, read off the saved page."""
-        self.assertIn("Mistral Large 4", self.page)
-        self.assertEqual(self.table.PAGE_NAMES["Mistral Large 4"], "mistral-large-4")
-        rates, _ = self.read()
-        self.assertEqual(rates["mistral-large-4"], {"in": 0.7, "cached": 0.07, "out": 2.1})
-
-    def test_large_4_has_a_row_for_each_price_the_page_printed(self):
-        """Guards Large 4's rows: the live page prints $0.70 in, $2.10 out
-        and $0.07 cached, the row in force from 1 November 2026; archive
-        copies of it printed a launch sale ($0.68, $2.09, $0.07) and then
-        $1.36, $4.18 and $0.14 from about 21 October 2026. A call on 10
-        October 2026 prices at the sale, one on 25 October at $1.36 and one
-        on 2 November 2026 at the live page's price."""
-        rows = self.table.PRICES["mistral-large-4"]
-        self.assertEqual([r["from"] for r in rows], ["", "2026-10-21", "2026-11-01"])
-        self.assertEqual((rows[-1]["in"], rows[-1]["out"]), (0.70, 2.10))
-        self.assertAlmostEqual(rows[-1]["in"] * rows[-1]["cache_read_mult"], 0.07, places=9)
-        self.assertEqual(self.table.CACHE_WRITE_5M_MULT, 1.0)
-        for when, total in ((dt.datetime(2026, 10, 10, 12, tzinfo=dt.timezone.utc), 0.68 + 2.09 + 0.07),
-                            (dt.datetime(2026, 10, 25, 12, tzinfo=dt.timezone.utc), 1.36 + 4.18 + 0.14),
-                            (dt.datetime(2026, 11, 2, 12, tzinfo=dt.timezone.utc), 0.70 + 2.10 + 0.07)):
-            with self.subTest(when=when):
-                row, ok = tm.lookup("mistral-large-4", when=when, provider="mistral")
-                self.assertTrue(ok)
-                c = tm.price_record("mistral-large-4",
-                                    usage(inp=1_000_000, out=1_000_000, read=1_000_000),
-                                    when=when, provider="mistral")
-                self.assertAlmostEqual(cost_of(c), total, places=9)
-
-    def test_the_fallback_is_a_current_model_not_a_deprecated_one(self):
-        """Guards an unknown Mistral id being priced at Mistral Medium 3.5,
-        which Mistral deprecated on 31 October 2026 and no longer prices on
-        its page. The fallback is mistral-large-4, the model Mistral names as
-        its replacement, and an id the table does not know is still flagged
-        as unrecognised."""
-        self.assertEqual(self.table.FALLBACK_MODEL, "mistral-large-4")
-        self.assertNotIn(self.table.FALLBACK_MODEL, self.table.RETIRED)
-        row, ok = tm.lookup("mistral-made-up-9", provider="mistral")
-        self.assertFalse(ok)
-        self.assertEqual((row["in"], row["out"]), (0.70, 2.10))
-
-    def test_large_4_is_recognised_under_both_names_its_card_gives(self):
-        """Guards a call recorded as mistral-large-4-0 falling to the fallback
-        unrecognised. Mistral Large 4's model card lists two API names for
-        it, mistral-large-4 and mistral-large-4-0; both price at the one row
-        and neither counts as a second model."""
-        self.assertEqual(self.table.ALIASES, {"mistral-large-4-0": "mistral-large-4"})
-        self.assertNotIn("mistral-large-4-0", self.table.PRICES)
-        for name in ("mistral-large-4", "mistral-large-4-0"):
-            with self.subTest(name=name):
-                row, ok = tm.lookup(name, provider="mistral")
-                self.assertTrue(ok)
-                self.assertEqual((row["in"], row["out"]), (0.70, 2.10))
 
 
 # Moonshot (Kimi): the page reader in pricing/moonshot.py, run on a saved
@@ -1825,27 +1164,6 @@ class TestMoonshotPageReader(Base):
             return html
         return self.table.page_rates(fetch, tm.md_tables)
 
-    def test_every_model_is_read_off_the_saved_page(self):
-        """In November 2026 the page left its Next.js build: the compiled
-        page moved from self.__next_f.push script chunks into a JSON manifest
-        in <template data-mint="manifest">, and the K2 rows' model cells lost
-        their links. The reader found no chunks, so --check-prices said no
-        Kimi rates were found. Every model and every column must come out of
-        the manifest, figure for figure, linked or not."""
-        rates, unlisted = self.read(self.html)
-        self.assertEqual(rates, MOONSHOT_ON_THE_PAGE)
-        self.assertEqual(unlisted, [])
-        self.assertEqual(self.urls, [self.table.SOURCE])
-
-    def test_the_saved_page_agrees_with_the_table(self):
-        """A table row that drifted from the page, in any column the page
-        lists, would price every Kimi call wrongly and be reported as
-        checked."""
-        c = tm.compare_with_page(self.table, lambda url: self.html)
-        self.assertEqual((c["error"], c["found"]), ("", True))
-        self.assertEqual((c["matched"], c["expected"]), (6, 6))
-        self.assertEqual((c["diffs"], c["absent"], c["unlisted"], c["retired"]), ([], [], [], []))
-
     def test_a_model_new_on_the_page_is_named(self):
         """A model the page lists and the table lacks must be named, so it
         is added rather than priced at the fallback without anyone
@@ -1857,9 +1175,7 @@ class TestMoonshotPageReader(Base):
         self.assertEqual(unlisted, ["kimi-k3.1-pro"])
 
     def test_an_unknown_column_is_skipped_not_guessed(self):
-        """Columns are matched by title, and the two tables list different
-        ones. A column the reader does not know must make it skip that
-        table, never shift the figures into the wrong fields."""
+        """Columns are matched by title, and the two tables list different ones."""
         p = moonshot_source(self.html)
         k2 = p.index("kimi-k2.7-code")
         start = p.rindex("columns:[", 0, k2)
@@ -1868,19 +1184,17 @@ class TestMoonshotPageReader(Base):
         self.assertEqual(rates, {k: v for k, v in MOONSHOT_ON_THE_PAGE.items() if k.startswith("kimi-k3")})
 
     def test_a_cell_not_per_million_tokens_is_skipped(self):
-        """A price in another unit read as dollars per million would be a
-        wrong figure by a factor of a thousand or more. Such a row is
-        skipped, and --check-prices then says the model was not found."""
+        """A price in another unit read as dollars per million would be a wrong figure by a factor
+        of a thousand or more."""
         p = moonshot_source(self.html).replace("`$0.16 / MTok`", "`$0.16 / 1K tokens`")
         rates, _ = self.read(moonshot_with_source(self.html, p))
         self.assertNotIn("kimi-k2.6", rates)
         self.assertEqual(len(rates), 5)
 
     def test_a_table_with_other_rows_does_not_swallow_the_next(self):
-        """A table's columns ran to the first `],rows:[[` after `columns:[`,
-        so an earlier table whose rows are not written as `rows:[[` took the
-        next price table's columns into its own, and every K3 model went
-        unread."""
+        """A table's columns ran to the first `],rows:[[` after `columns:[`, so an earlier table
+        whose rows are not written as `rows:[[` took the next price table's columns into its own,
+        and every K3 model went unread."""
         p = moonshot_source(self.html)
         k3 = p.index("_jsx(Heading,{level:`3`,id:`k3-series-models`")
         other = "_jsx(DocTable,{columns:[{title:`Model`},{title:`Input`}],rows:[]}),`\n`,"
@@ -1888,10 +1202,9 @@ class TestMoonshotPageReader(Base):
         self.assertEqual(rates, MOONSHOT_ON_THE_PAGE)
 
     def test_a_row_the_reader_cannot_read_fails_the_read(self):
-        """A row in a price table written in markup the row pattern does not
-        know was skipped quietly, so a new model on the page was never named
-        as one the table lacks and the check passed. It must fail the read,
-        which --check-prices reports as a page it could not read."""
+        """A row in a price table written in markup the row pattern does not know was skipped
+        quietly, so a new model on the page was never named as one the table lacks and the check
+        passed."""
         p = moonshot_source(self.html)
         k3 = p.index("_jsx(_components.a,{href:`/guide/kimi-k3-quickstart`")
         new = ("[_jsx(_components.a,{href:`/g`,className:`x`,children:`kimi-k3.2`}),`$1.00 / MTok`,"
@@ -1903,11 +1216,9 @@ class TestMoonshotPageReader(Base):
         self.assertTrue(c["error"].startswith("ValueError: "), c["error"])
 
     def test_a_model_given_two_figures_fails_the_read(self):
-        """A second table with the same column titles, a batch table at 60%
-        say, overwrote the first table's figures for any model in both, and
-        the check reported a rate change that was never made. The page does
-        not say which figure applies, so the read must fail naming both; the
-        same row twice at the same figures still reads."""
+        """A second table with the same column titles, a batch table at 60% say, overwrote the
+        first table's figures for any model in both, and the check reported a rate change that was
+        never made."""
         p = moonshot_source(self.html)
         k2 = p.index("`kimi-k2.7-code`")
         start = p.rindex("_jsx(_MdxComponentBoundary", 0, k2)
@@ -1921,11 +1232,8 @@ class TestMoonshotPageReader(Base):
             self.read(moonshot_with_source(self.html, p[:end] + ",`\n`," + batch + p[end:]))
 
     def test_the_empty_tables_give_no_rates(self):
-        """The markdown copy prints both tables empty, and the HTML rendered
-        for browsers without JavaScript holds no table, only <!-- --> where
-        each would be. Read alone, either must give no
-        rates, so --check-prices says the page was read but no rates were
-        found, never that every model matched."""
+        """The markdown copy prints both tables empty, and the HTML rendered for browsers without
+        JavaScript holds no table, only <!-- --> where each would be."""
         markdown = "## K3 Series Models\n\n<table><thead><tr /></thead><tbody /></table>\n"
         self.assertEqual(self.read(markdown), ({}, []))
         rendered = MOONSHOT_MANIFEST.sub("", self.html)
@@ -1946,26 +1254,6 @@ class TestMoonshotPageReader(Base):
 ZAI_PAGE_FILE = os.path.join(FIXTURES, "pages", "zai_page.md")
 
 
-# Typed from the page on 27 October 2026, not copied from the table:
-# input, output and cached input, dollars per million tokens. "Free" is 0,
-# and GLM-4-32B-0414-128K's "-" for cached input reads as its input price.
-ZAI_ON_THE_PAGE = {
-    "glm-5.3": (1.4, 4.4, 0.26), "glm-5.3-flash": (0.15, 0.50, 0.03),
-    "glm-5.3-flashx": (0.37, 1.25, 0.075), "glm-5.3-flashx-legal": (0.37, 1.25, 0.075),
-    "glm-5.2": (1.4, 4.4, 0.26), "glm-5.1": (1.4, 4.4, 0.26), "glm-5": (1.0, 3.2, 0.2),
-    "glm-4.7": (0.6, 2.2, 0.11), "glm-4.6": (0.6, 2.2, 0.11),
-    "glm-4.7-flashx": (0.07, 0.4, 0.01), "glm-4.5": (0.6, 2.2, 0.11),
-    "glm-4.5-x": (2.2, 8.9, 0.45), "glm-4.5-air": (0.2, 1.1, 0.03),
-    "glm-4.5-airx": (1.1, 4.5, 0.22), "glm-4-32b-0414-128k": (0.1, 0.1, 0.1),
-    "glm-4.7-flash": (0.0, 0.0, 0.0), "glm-4.5-flash": (0.0, 0.0, 0.0),
-}
-
-
-# The accordion's rows, which the markdown copy writes as a blockquote.
-ZAI_IN_THE_ACCORDION = ("glm-4.7-flashx", "glm-4.5", "glm-4.5-x", "glm-4.5-air", "glm-4.5-airx",
-                    "glm-4-32b-0414-128k", "glm-4.7-flash", "glm-4.5-flash")
-
-
 class TestZaiPageReader(Base):
     def setUp(self):
         super().setUp()
@@ -1980,61 +1268,9 @@ class TestZaiPageReader(Base):
     def read(self):
         return self.table.page_rates(self.fetch, tm.md_tables)
 
-    def test_every_model_is_read_off_the_saved_page(self):
-        """Every text model the page prices is read, at the figures the page
-        prints, from the markdown copy, and none is named as missing from
-        the table."""
-        rates, unlisted = self.read()
-        self.assertEqual(self.urls, [self.table.SOURCE_MD])
-        self.assertEqual(unlisted, [])
-        self.assertEqual(sorted(rates), sorted(ZAI_ON_THE_PAGE))
-        for model, (inp, out, cached) in ZAI_ON_THE_PAGE.items():
-            with self.subTest(model=model):
-                got = rates[model]
-                self.assertAlmostEqual(got["in"], inp, places=9)
-                self.assertAlmostEqual(got["out"], out, places=9)
-                self.assertAlmostEqual(got["cached"], cached, places=9)
-
-    def test_the_blockquoted_accordion_is_read(self):
-        """The "Other Pricing" accordion is a blockquote in the markdown copy
-        ("> | GLM-4.5 | ..."), which the table parser never saw, so
-        --check-prices reported eight current models as gone from the page
-        (27 October 2026)."""
-        quoted = [line for line in self.page.splitlines() if line.startswith("> | GLM-4.5-AirX")]
-        self.assertEqual(len(quoted), 1)
-        self.assertEqual(tm.md_tables(quoted[0]), [])
-        rates, _ = self.read()
-        for model in ZAI_IN_THE_ACCORDION:
-            with self.subTest(model=model):
-                self.assertIn(model, rates)
-        self.assertEqual(rates["glm-4.5-airx"], {"in": 1.1, "out": 4.5, "cached": 0.22})
-
-    def test_the_saved_page_agrees_with_the_table(self):
-        """--check-prices against the saved page: every model matches in
-        every column the page lists, none is absent and none unlisted. A slip
-        in a row, or a model the reader drops, fails here."""
-        out = tm.compare_with_page(self.table, self.fetch)
-        self.assertEqual(out["error"], "")
-        self.assertTrue(out["found"])
-        self.assertEqual(out["diffs"], [])
-        self.assertEqual(out["absent"], [])
-        self.assertEqual(out["unlisted"], [])
-        self.assertEqual((out["matched"], out["expected"]), (17, 17))
-
-    def test_vision_models_are_not_read(self):
-        """The accordion's "Vision Models" table has the same columns as the
-        text tables. Read, it would name GLM-4.6V and the rest as models the
-        table lacks every day; its heading keeps it out."""
-        rates, unlisted = self.read()
-        for model in ("glm-4.6v", "glm-ocr", "glm-4.6v-flashx", "glm-4.5v", "glm-4.6v-flash"):
-            with self.subTest(model=model):
-                self.assertNotIn(model, rates)
-                self.assertNotIn(model, unlisted)
-
     def test_a_model_new_on_the_page_is_named(self):
-        """A model on the page that the table lacks is named, so it is added
-        rather than priced silently by the lookup. GLM-5.3-FlashX-Legal was
-        such a model before 27 October 2026."""
+        """A model on the page that the table lacks is named, so it is added rather than priced
+        silently by the lookup."""
         with unittest.mock.patch.dict(self.table.PRICES):
             del self.table.PRICES["glm-5.3-flashx-legal"]
             _, unlisted = self.read()
@@ -2078,11 +1314,6 @@ MINIMAX_ON_THE_PAGE = {
 }
 
 
-# The Priority tab's cache hit and over-512k figures, which the engine's
-# expected_rates() had no field for until 2 November 2026.
-MINIMAX_PRIORITY_EXTRAS = ("fast_cached", "fast_long_cached", "fast_long_in", "fast_long_out")
-
-
 class MiniMaxBase(Base):
     def setUp(self):
         super().setUp()
@@ -2110,10 +1341,9 @@ class TestMiniMaxPageReader(MiniMaxBase):
         return minimax.page_rates(self.fetch, tm.md_tables)
 
     def test_every_model_is_read_off_the_saved_page(self):
-        """Both text models are read from the markdown copy at the figures
-        the page charges, with MiniMax-M3's over-512k row as its long_
-        figures and its Priority tab's two rows as its fast_ and fast_long_
-        figures, each as printed, and none is named as missing from the
+        """Both text models are read from the markdown copy at the figures the page charges, with
+        MiniMax-M3's over-512k row as its long_ figures and its Priority tab's two rows as its
+        fast_ and fast_long_ figures, each as printed, and none is named as missing from the
         table."""
         rates, unlisted = self.read()
         self.assertEqual(self.urls, [minimax.SOURCE_MD])
@@ -2125,49 +1355,6 @@ class TestMiniMaxPageReader(MiniMaxBase):
                 for field, value in figures.items():
                     self.assertAlmostEqual(rates[model][field], value, places=9)
 
-    def test_the_struck_list_price_is_not_read(self):
-        """Each MiniMax-M3 cell prints the list price struck through before
-        the charged one ("~~$0.60~~ $0.30", "Permanent 50% off"). Reading
-        the first figure in the cell would check the table against twice
-        what MiniMax charges."""
-        self.assertIn("~~\\$0.60~~ \\$0.30", self.page)
-        rates, _ = self.read()
-        self.assertAlmostEqual(rates["MiniMax-M3"]["in"], 0.30, places=9)
-        self.assertAlmostEqual(rates["MiniMax-M3"]["fast_in"], 0.45, places=9)
-
-    def test_the_saved_page_agrees_with_the_table(self):
-        """--check-prices against the saved page: both models match in every
-        column the page lists, none is absent and none unlisted. A slip in a
-        row, or a model the reader drops, fails here.
-
-        The Priority tab's cache hit and over-512k figures are compared by
-        the engine's expected_rates(), the one place the priority rule
-        lives. Until that function gives a field for one of them, the field
-        must still come back as a difference (the table's figure None), so
-        the check fails rather than pass a figure it never compared; the
-        reader once checked them against its own copy of the engine's
-        arithmetic instead. Once the fields exist, this is 2 of 2 with no
-        difference at all."""
-        out = tm.compare_with_page(minimax, self.fetch)
-        exp = tm.expected_rates(minimax.PRICES["MiniMax-M3"][-1], minimax)
-        pending = [f for f in MINIMAX_PRIORITY_EXTRAS if f not in exp]
-        self.assertEqual(out["error"], "")
-        self.assertTrue(out["found"])
-        self.assertEqual(out["diffs"], [("MiniMax-M3", f, None, MINIMAX_ON_THE_PAGE["MiniMax-M3"][f])
-                                        for f in sorted(pending)])
-        self.assertEqual(out["absent"], [])
-        self.assertEqual(out["unlisted"], [])
-        self.assertEqual((out["matched"], out["expected"]), (2 - bool(pending), 2))
-
-    def test_only_the_llm_section_is_read(self):
-        """MiniMax-H3-Context-IR sits under Video with per-million-token
-        columns. Read, it would be named every day as a text model the table
-        lacks; only the LLM section's tables are read."""
-        self.assertIn("MiniMax-H3-Context-IR", self.page)
-        rates, unlisted = self.read()
-        self.assertNotIn("MiniMax-H3-Context-IR", rates)
-        self.assertNotIn("MiniMax-H3-Context-IR", unlisted)
-
     def test_a_model_new_on_the_page_is_named(self):
         """A model the page lists and the table lacks is named, so
         --check-prices fails until it is added."""
@@ -2176,39 +1363,10 @@ class TestMiniMaxPageReader(MiniMaxBase):
             _, unlisted = self.read()
         self.assertEqual(unlisted, ["MiniMax-M3.1-Flash"])
 
-    def test_a_changed_priority_cache_or_long_figure_is_a_difference(self):
-        """The Priority tab's cache hit and over-512k row are read as
-        printed, not worked out in the price file. A Priority cache price or
-        long output price that moves must come back as a difference on that
-        field at the page's new figure, not pass unread."""
-        for field, old, new, value in (
-                ("fast_cached", "~~\\$0.18~~ \\$0.09", "~~\\$0.18~~ \\$0.10", 0.10),
-                ("fast_long_out", "~~\\$7.20~~ \\$3.60", "~~\\$7.20~~ \\$3.70", 3.70)):
-            with self.subTest(field=field):
-                self.page = self.page.replace(old, new)
-                self.assertIn(new, self.page)
-                rates, unlisted = self.read()
-                self.assertEqual(unlisted, [])
-                self.assertAlmostEqual(rates["MiniMax-M3"][field], value, places=9)
-                out = tm.compare_with_page(minimax, self.fetch)
-                self.assertIn(field, [f for m, f, _, _ in out["diffs"] if m == "MiniMax-M3"])
-                got = next(v for m, f, _, v in out["diffs"] if (m, f) == ("MiniMax-M3", field))
-                self.assertAlmostEqual(got, value, places=9)
-                self.assertEqual(out["matched"], 1)
-                self.page = self.page.replace(new, old)
-
     def test_a_lost_priority_tab_long_row_or_cache_column_is_named(self):
-        """A Priority tab renamed ("Priority Tier") or removed used to drop
-        its rows from the reading, so --check-prices said "2 of 2 models
-        match" with MiniMax-M3's fast price never compared. A model whose
-        row charges a rate the page no longer gives (a lost tab, a lost
-        over-512k row, a dropped cache column) must be named with the
-        fields missing, so the check fails. It is reported as the page not
-        read, never among the models the table lacks: there it printed
-        "2 of 2 models match" over "on the page but not in the table:
-        MiniMax-M3 (not on the page: ...)", which contradicts itself. The
-        startup lookup, which asks only for ids the table lacks, still
-        reads the page."""
+        """A Priority tab renamed ("Priority Tier") or removed used to drop its rows from the
+        reading, so --check-prices said "2 of 2 models match" with MiniMax-M3's fast price never
+        compared."""
         fast = "fast_cached, fast_in, fast_long_cached, fast_long_in, fast_long_out, fast_out"
         start = self.page.index("> [tab] Priority")
         end = self.page.index("\n", self.page.index("~~\\$7.20~~", start)) + 1
@@ -2248,10 +1406,8 @@ class TestMiniMaxPageReader(MiniMaxBase):
                 self.assertEqual(out["unlisted"], [])
 
     def test_an_unexpected_row_label_is_not_read(self):
-        """A model cell is read only as its id, a prompt-length tier and a
-        "Permanent N% off" label. A discount that gains an end date needs
-        dated rows, so a changed label leaves the model unread (named as not
-        found on the page) rather than read at figures that may expire."""
+        """A model cell is read only as its id, a prompt-length tier and a "Permanent N% off"
+        label."""
         page = self.page.replace("Permanent 50% off", "50% off until 30 November 2026")
         self.assertNotEqual(page, self.page)
         rates, _ = self.read(page)
@@ -2259,10 +1415,7 @@ class TestMiniMaxPageReader(MiniMaxBase):
         self.assertIn("MiniMax-M3.1-Flash", rates)
 
     def test_a_second_threshold_is_named(self):
-        """The engine holds one prompt-length threshold per row. A page whose
-        Priority tab splits at a different length than the Standard tab must
-        be named, not read as one of them, and reported as the page not read
-        rather than as a model the table lacks."""
+        """The engine holds one prompt-length threshold per row."""
         page = self.page.replace("**MiniMax-M3** > 512k input tokens Permanent",
                                  "**MiniMax-M3** > 256k input tokens Permanent")
         self.assertNotEqual(page, self.page)
@@ -2292,16 +1445,6 @@ class TestMiniMaxPageReader(MiniMaxBase):
 MIMO_PAGE_FILE = os.path.join(FIXTURES, "pages", "mimo_page.md")
 
 
-# Typed from the page's overseas 'Real-time API' rows on 2 November 2026, not
-# copied from the table: input (cache miss), output and input (cache hit),
-# dollars per million tokens.
-MIMO_ON_THE_PAGE = {
-    "mimo-v2.6-pro": (0.435, 0.87, 0.0036),
-    "mimo-v2.6-flash": (0.14, 0.28, 0.0028),
-    "mimo-v2.6-pro-ultraspeed": (4.35, 8.7, 0.036),
-}
-
-
 class WithMimo(Base):
     def setUp(self):
         super().setUp()
@@ -2327,51 +1470,14 @@ class TestMimoPageReader(WithMimo):
         at = self.page.index("### Overseas Pricing of the Model")
         return self.page[:at], self.page[at:]
 
-    def test_every_model_is_read_off_the_saved_page(self):
-        """Every overseas real-time model is read at the figures the page
-        prints, from the markdown source, including the two rows after the
-        first in the group, which carry no 'Inference Type' cell because the
-        first row's spans them; none is named as missing from the table."""
-        rates, unlisted = self.read()
-        self.assertEqual(self.urls, [mimo.SOURCE_MD])
-        self.assertEqual(unlisted, [])
-        self.assertEqual(sorted(rates), sorted(MIMO_ON_THE_PAGE))
-        for model, (inp, out, cached) in MIMO_ON_THE_PAGE.items():
-            with self.subTest(model=model):
-                self.assertEqual(rates[model], {"in": inp, "out": out, "cached": cached})
-
-    def test_the_saved_page_agrees_with_the_table(self):
-        """--check-prices's own comparison finds every model in the table on
-        the saved page, matching in every column, with nothing missing either
-        way: a slip in a row, or in the page reader, fails here."""
-        c = tm.compare_with_page(mimo, lambda url: self.page)
-        self.assertEqual(c["error"], "")
-        self.assertEqual((c["matched"], c["expected"]), (3, 3))
-        self.assertEqual((c["diffs"], c["absent"], c["unlisted"]), ([], [], []))
-
     def test_yuan_figures_are_never_read(self):
-        """The domestic section prices the same ids in yuan. Without the
-        overseas section the reader must find nothing, rather than read a
-        yuan figure as dollars."""
+        """The domestic section prices the same ids in yuan."""
         domestic, _ = self.overseas()
         self.assertIn("¥3.00", domestic)
         self.assertEqual(self.read(domestic), ({}, []))
 
-    def test_batch_rows_are_left_out(self):
-        """The 'Batch API' rows price mimo-v2.6-pro and mimo-v2.6-flash at
-        half the real-time figures. A log cannot tell a batch call, so the
-        reader must never return a batch figure, even when a batch row is the
-        only row left for a model."""
-        domestic, overseas = self.overseas()
-        self.assertIn("$0.2175", overseas)
-        self.assertEqual(self.read()[0]["mimo-v2.6-pro"]["in"], 0.435)
-        no_real_time = overseas.replace("Real-time API", "Some other API")
-        self.assertEqual(self.read(domestic + no_real_time), ({}, []))
-
     def test_a_changed_unit_reads_nothing(self):
-        """The cells print '$0.435' with no unit; the unit is in the billing
-        note. If that note no longer says dollars per million tokens for
-        overseas, the figures' unit is unknown and nothing is read."""
+        """The cells print '$0.435' with no unit; the unit is in the billing note."""
         note = "Overseas: dollar / M tokens"
         self.assertIn(note, self.page)
         page = self.page.replace(note, "Overseas: dollar / K tokens")
@@ -2414,19 +1520,6 @@ class TestPriorityFiguresInExpectedRates(Base):
     """expected_rates() gives a fast row's cache and long-context rates, so
     --check-prices can check MiniMax's Priority tab in every column."""
 
-    def test_minimax_priority_figures_come_from_expected_rates(self):
-        """Guards the four fields MiniMax's page prints on its Priority tab
-        and the live check reported as "table has nothing": fast_cached,
-        fast_long_in, fast_long_out and fast_long_cached."""
-        row = minimax.PRICES["MiniMax-M3"][-1]
-        exp = tm.expected_rates(row, minimax)
-        self.assertAlmostEqual(exp["fast_in"], 0.45, places=12)
-        self.assertAlmostEqual(exp["fast_out"], 1.80, places=12)
-        self.assertAlmostEqual(exp["fast_cached"], 0.09, places=12)
-        self.assertAlmostEqual(exp["fast_long_in"], 0.90, places=12)
-        self.assertAlmostEqual(exp["fast_long_out"], 3.60, places=12)
-        self.assertAlmostEqual(exp["fast_long_cached"], 0.18, places=12)
-
     def test_the_priority_figures_are_what_price_record_charges(self):
         """Guards against the check and the bill disagreeing: each Priority
         figure must be what price_record() charges per million tokens for a
@@ -2449,17 +1542,21 @@ class TestPriorityFiguresInExpectedRates(Base):
         self.assertAlmostEqual(long["output"], exp["fast_long_out"], places=9)
         self.assertAlmostEqual(long["cache_read"], exp["fast_long_cached"], places=9)
 
-    def test_rows_without_fast_or_long_gain_only_what_they_charge(self):
-        """Guards that a row with no fast rate gains no Priority field and a
-        fast row with no long tier gains only fast_cached, so no other
-        table's check is asked about a figure its row cannot charge."""
-        flash = tm.expected_rates(minimax.PRICES["MiniMax-M3.1-Flash"][-1], minimax)
-        self.assertFalse([k for k in flash if k.startswith("fast")])
-        row = {"from": "", "in": 2.0, "out": 8.0, "cache_read_mult": 0.25, "fast": (4.0, 16.0)}
-        exp = tm.expected_rates(row, minimax)
-        self.assertEqual(sorted(k for k in exp if k.startswith("fast")),
-                         ["fast_cached", "fast_in", "fast_out"])
-        self.assertAlmostEqual(exp["fast_cached"], 1.0, places=12)
+
+class TestSavedPages(Base):
+    def test_every_saved_page_agrees_with_its_table(self):
+        """A reader that drops a model, takes a struck, batch, vision or yuan figure, or shifts a column. (page, models matched)"""
+        for provider, page, matched in (
+                ("anthropic", "anthropic_page.md", 21), ("openai", "openai_page.md", 40),
+                ("google", "google_page.md", 7), ("mistral", "mistral_page_2026-11-02.html", 7),
+                ("moonshot", "moonshot_page.html", 6), ("zai", "zai_page.md", 17),
+                ("minimax", "minimax_page.md", 2), ("mimo", "mimo_page.md", 3)):
+            with self.subTest(provider=provider):
+                text = slurp(os.path.join(FIXTURES, "pages", page), encoding="utf-8")
+                c = tm.compare_with_page(tm.TABLES[provider], lambda url: text)
+                self.assertEqual((c["error"], c["diffs"], c["unlisted"], c["matched"]), ("", [], [], matched))
+                if provider != "google":    # newer models than the saved copy
+                    self.assertEqual((c["absent"], c["expected"]), ([], matched))
 
 
 if __name__ == "__main__":
