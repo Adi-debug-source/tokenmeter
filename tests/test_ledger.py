@@ -103,6 +103,15 @@ class TestDeduplication(Base):
             f.write(record("msg_sub", out=50) + "\n")
         self.assertEqual(len(list(tm.iter_events(tm.transcripts(), ledger=False))), 1)
 
+    def test_a_dated_copy_beats_an_undated_one(self):
+        b = self.write("sess-b.jsonl", record("msg_1", ts="2026-09-01T12:00:00.000Z", out=10))
+        line = json.loads(record("msg_1", out=10))
+        del line["timestamp"]
+        undated = self.write("sess-a.jsonl", json.dumps(line))
+        for order in ([undated, b], [b, undated]):
+            with self.subTest(first=os.path.basename(order[0])):
+                self.assertEqual(tm.scan_transcripts(order)["msg_1"]["session"], "sess-b")
+
 
 class TestLedger(Base):
     def test_row_round_trips(self):
@@ -247,6 +256,14 @@ class TestFiltersReachTheLedger(Base):
         overall, *_ = tm.collect(tm.transcripts(), ledger=True)
         self.assertEqual(overall["calls"], 0)
 
+    def test_a_project_report_is_that_project_only(self):
+        tm._PROJECT[:] = ["other"]
+        try:
+            overall, *_ = tm.collect(tm.transcripts(project="other"), ledger=True)
+        finally:
+            tm._PROJECT.clear()
+        self.assertEqual(overall["tokens"]["output"], 5000)
+
 
 class TestTheRestoredCount(Base):
     """A --project alpha run said "ledger holds 5, 3 of them no longer in any
@@ -320,6 +337,17 @@ class TestKeptAndOnDisk(Base):
         overall, groups, *_ = tm.collect(tm.transcripts(), ledger=True)
         self.assertEqual(tm.kept_and_on_disk(overall, groups),
                          {"kept": 17000, "on_disk": 5000, "ledger_only": 12000, "sessions": 1})
+
+    def test_json_sends_the_same_split(self):
+        got = json.loads(cli("--json"))
+        self.assertEqual((got["tokens"]["total"], got["tokens_on_disk"], got["tokens_ledger_only"]),
+                         (17000, 5000, 12000))
+        got = json.loads(cli("--json", "--no-ledger"))
+        self.assertEqual((got["tokens"]["total"], got["tokens_on_disk"], got["tokens_ledger_only"]),
+                         (5000, 5000, 0))
+        # Added after every key that was there before, the groups and sessions too.
+        got = json.loads(cli("--json", "--by", "model", "--sessions"))
+        self.assertEqual(list(got)[-4:], ["groups", "sessions", "tokens_on_disk", "tokens_ledger_only"])
 
 
 class TestRebuildLedger(Base):
@@ -423,6 +451,12 @@ class TestLedgerProviders(Base):
         evs = list(tm.iter_events([], ledger=True))
         self.assertEqual((evs[0]["model"], evs[0]["project"], evs[0]["session"]),
                          ("claude-opus-5", "-proj", "sess"))
+
+    def test_claude_code_rows_keep_their_old_shape(self):
+        """No new keys on a Claude Code row, so an existing ledger's diffs stay the same."""
+        row = tm.usage_to_row("m", None, "claude-opus-5", "p", "s", usage(inp=5))
+        self.assertNotIn("pv", row)
+        self.assertNotIn("a", row)
 
 
 class TestPrivateFiles(Base):

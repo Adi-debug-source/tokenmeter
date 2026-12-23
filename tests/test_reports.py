@@ -175,6 +175,13 @@ class TestSummaryJson(Base):
         self.assertEqual(days[-2]["total"], 0.0)                 # a day with no calls
         self.assertEqual(sum(1 for d in days if d["total"]), 2)  # 45 days ago is not in it
 
+    def test_adapter_and_import_are_honoured(self):
+        self.write("a.jsonl", record("msg_1", out=10))
+        got = json.loads(cli("--adapter", "import", "--import", self.trial(),
+                             "--no-ledger", "--summary-json"))
+        self.assertEqual(got["all"]["calls"], 1)
+        self.assertEqual([s["name"] for s in got["sources"]], ["import"])
+
 
 class TestPeriods(Base):
     def test_last_month_is_the_whole_previous_month(self):
@@ -189,6 +196,11 @@ class TestPeriods(Base):
         since, until = tm.period_range("lastweek")
         self.assertEqual(since.weekday(), 0)
         self.assertEqual((until.date() - since.date()).days, 7)
+
+    def test_this_month_starts_on_the_first(self):
+        since, until = tm.period_range("month")
+        self.assertEqual(since.day, 1)
+        self.assertIsNone(until)
 
 
 class TestWeeksAndMonths(Base):
@@ -318,6 +330,17 @@ class TestNamesAndNotes(Base):
             tm.fx_rates = real
         self.assertEqual(called, [])
 
+    def test_a_stale_table_is_flagged(self):
+        real = tm._anthropic.VERIFIED_ON
+        tm._anthropic.VERIFIED_ON = "2020-01-01"
+        try:
+            self.write("a.jsonl", record("msg_1", out=100))
+            overall, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
+            warns = [t for level, t in tm.report_notes(groups, unknown) if level == "warn"]
+        finally:
+            tm._anthropic.VERIFIED_ON = real
+        self.assertTrue(any("days ago" in t and "--check-prices" in t for t in warns))
+
 
 class TestReportsSayItOnce(Base):
     """How reports read with several harnesses: found by a clean-room run of
@@ -416,6 +439,22 @@ class TestSeveralHarnesses(Base):
         self.assertEqual(tm.share_text(0.9999996), "over 99.9%")
         self.assertEqual(tm.share_text(1.0), "100.0%")
         self.assertEqual(tm.share_text(0.1234), "12.3%")
+
+    def test_your_own_imports_are_not_called_unverified(self):
+        """An import is the user's own data: neither a verified reader nor an
+        unverified one, and never counted as the second."""
+        path = os.path.join(self.tmp, "events.jsonl")
+        with open(path, "w") as f:
+            f.write(json.dumps({"id": "e1", "timestamp": "2026-09-20T10:00:00Z", "provider": "openai",
+                                "model": "gpt-6-sol", "input": 1000, "output": 500}) + "\n")
+        tm._IMPORTS[:] = [path]
+        tm._ONLY[:] = ["claude-code", "import"]
+        _, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
+        ts = tm.trust_summary(groups, unknown)
+        self.assertEqual(ts["unverified"], [])
+        self.assertEqual(ts["read"]["unverified"], 0.0)
+        self.assertGreater(ts["read"]["imported"], 0.0)
+        self.assertAlmostEqual(ts["read"]["imported"] + ts["read"]["verified"], 1.0, places=12)
 
 
 class TestMenuBarCurrencies(Base):
@@ -610,6 +649,17 @@ class TestOpeningTheDashboard(Base):
         with unittest.mock.patch.object(tm.subprocess, "run", failing):
             tm.open_file(self.out)
         failing.assert_called_once()
+
+    def test_xdg_open_is_used_where_there_is_one(self):
+        opener = os.path.join(self.bin, "xdg-open")
+        with open(opener, "w") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        os.chmod(opener, 0o755)
+        with unittest.mock.patch.dict(os.environ, {"PATH": self.bin}), \
+                unittest.mock.patch.object(tm.subprocess, "run") as run, \
+                unittest.mock.patch("sys.platform", "linux"):
+            self.assertEqual(cli("--html", self.out, "--no-ledger"), f"wrote {self.out}\n")
+        run.assert_called_once_with([opener, self.out], check=False)
 
 
 class TestEmptyAndNoMatch(Base):
@@ -983,6 +1033,78 @@ class TestRunState(Base):
         self.assertIn("ledger holds 2", cli())
         self.assertNotIn("ledger", cli("--no-ledger"))
 
+    def test_a_run_without_the_ledger_reports_none(self):
+        """A collect with ledger=False after one with the ledger printed the
+        earlier run's "ledger holds 2, 1 of them no longer in any transcript"
+        for a ledger it never read. Run after TestLedger's deletion test, the
+        covered line of a test that never used the ledger read that way."""
+        self.write("a.jsonl", record("msg_1", out=1000))
+        self.write("b.jsonl", record("msg_2", out=2000))
+        tm.collect(tm.transcripts(), ledger=True)
+        os.remove(os.path.join(self.projects, "a.jsonl"))
+        paths = tm.transcripts()
+        _, groups, *_ = tm.collect(paths, ledger=True)
+        self.assertIn("ledger holds 2, 1 of them no longer in any transcript",
+                      tm.covered_span(groups, paths))
+        _, groups, *_ = tm.collect(paths, ledger=False)
+        self.assertNotIn("ledger", tm.covered_span(groups, paths))
+        tm.collect(paths, ledger=True)
+        list(tm.iter_events(paths, ledger=False))
+        self.assertEqual(tm.LEDGER_STATE, tm.LEDGER_UNUSED)
+
+    def test_reset_run_puts_every_value_back(self):
+        """Base.setUp missed LEDGER_STATE, FETCHED_USED and importer.PROBLEMS,
+        so one test's ledger figures, looked-up models and skipped import
+        lines reached the next. Every value goes back, in the same object,
+        because the status line and other scripts import them by name."""
+        names = ("_ROOTS", "ADAPTER_ROOTS", "_ONLY", "_IMPORTS", "_OWNER", "_PROJECT",
+                 "_SESSION", "_LEDGER", "CURRENT_RATES", "ONLINE_LOOKUP", "DISPLAY",
+                 "LEDGER_STATE", "_PRICE_STATE", "LOOKUPS", "FETCHED_USED", "_FX_MEMO")
+        same = {name: getattr(tm, name) for name in names}
+        for offline, online in (("1", False), ("", True), ("0", True)):
+            with self.subTest(offline=offline):
+                tm._ROOTS[:] = ["/Users/sam/old-mac/projects"]
+                tm.ADAPTER_ROOTS["codex"] = ["/Users/sam/.codex/sessions"]
+                tm._ONLY[:] = ["codex"]
+                tm._IMPORTS[:] = ["/Users/sam/trial.jsonl"]
+                tm._OWNER["/Users/sam/a.jsonl"] = "codex"
+                tm._PROJECT[:] = ["app"]
+                tm._SESSION[:] = ["abc"]
+                tm._LEDGER[:] = ["/Users/sam/ledger.jsonl"]
+                tm.CURRENT_RATES.append(True)
+                tm.ONLINE_LOOKUP[0] = not online
+                tm.DISPLAY.update(code="GBP", symbol="\u00a3", rate=0.5, when="cached", live=False)
+                tm.LEDGER_STATE.update(written=1, restored=2, rows=3, used=True)
+                tm._PRICE_STATE.update(loaded=True, data={"fetched": {"openai:x": {}}, "misses": {}})
+                tm.LOOKUPS.append({"provider": "openai", "model": "x", "found": False})
+                tm.FETCHED_USED[("openai", "x")] = "LiteLLM"
+                tm._FX_MEMO.append(({"USD": 1.0}, "cached", False))
+                tm.importer.PROBLEMS["/Users/sam/trial.jsonl"] = {"skipped": 1, "examples": []}
+                tm.importer.STDIN["-"] = b"{}\n"
+                tm.codex._STATE["guessed"].add("call")
+                tm.codex._STATE["compressed_unread"] = 2
+                tm.set_colour(False)
+                with unittest.mock.patch.dict(os.environ, {tm.OFFLINE_ENV: offline}):
+                    tm.reset_run()
+                for name in names:
+                    self.assertIs(getattr(tm, name), same[name], name)
+                for box in (tm._ROOTS, tm.ADAPTER_ROOTS, tm._ONLY, tm._IMPORTS, tm._OWNER,
+                            tm._PROJECT, tm._SESSION, tm._LEDGER, tm.CURRENT_RATES, tm.LOOKUPS,
+                            tm.FETCHED_USED, tm._FX_MEMO, tm.importer.PROBLEMS,
+                            tm.importer.STDIN):
+                    self.assertFalse(box, box)
+                self.assertEqual(tm.ONLINE_LOOKUP, [online])
+                self.assertEqual(tm.DISPLAY, {"code": "USD", "symbol": "$", "rate": 1.0,
+                                              "when": "", "live": True})
+                self.assertEqual(tm.LEDGER_STATE, {"written": 0, "restored": 0, "rows": 0,
+                                                   "used": False})
+                self.assertEqual(tm._PRICE_STATE, {"loaded": False,
+                                                   "data": {"fetched": {}, "misses": {}}})
+                self.assertEqual(tm.codex._STATE, {"guessed": set(), "compressed_unread": 0,
+                                                   "compressed_damaged": 0})
+                self.assertEqual((tm.BOLD, tm.DIM, tm.RESET, tm.CYAN, tm.GREEN, tm.YELLOW),
+                                 tm.COLOUR_CODES)
+
 
 class TestControlCharacters(Base):
     """An import line whose model was claude-x ESC ]0;PWNED BEL ESC [31m retitled the terminal and
@@ -1103,6 +1225,89 @@ class TestControlCharacters(Base):
                 tm.check_prices(fetch=lambda url: "")
             self.assert_printable(buf.getvalue(), colour=True)
             self.assertIn("ValueError: bad]0;PWNED", buf.getvalue())
+
+
+class TestCommandLine(Base):
+    def test_help_is_grouped_and_names_what_the_readme_uses(self):
+        """--help printed the ledger's default with the username in it, gave
+        --by no help, called --until's end nothing and --summary-json "today,
+        week and all time". Its options now sit in named groups, the home folder
+        is written as ~, every option the README's usage blocks use is in it,
+        and its examples are commands the README shows."""
+        import contextlib, io
+        buf = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {"COLUMNS": "200"}), as_a_new_run():
+            with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as done:
+                tm.main(["--help"])
+        self.assertEqual(done.exception.code, 0)
+        # Python 3.14 colours help written to a terminal.
+        text = re.sub(r"\x1b\[[0-9;]*m", "", buf.getvalue())
+
+        for title in ("About", "What to read", "Window", "Report", "Output",
+                      "Prices and the ledger", "Examples"):
+            self.assertIn("\n%s:\n" % title, text)
+        self.assertNotIn("/Users/", text)
+        home = os.path.expanduser("~").rstrip(os.sep)
+        if home:
+            self.assertNotIn(home + os.sep, text)
+        self.assertIn("(default ~/.claude/cost-ledger.jsonl, or set TOKENMETER_LEDGER)", text)
+        self.assertIn("--html [PATH]", text)
+        self.assertIn("(default ~/Downloads/Tokenmeter.html)", text)
+        self.assertIn("up to but not including", text)
+        self.assertIn("today, the last 7 and 30 days, all time, models and notes", text)
+        self.assertIn(", ".join(tm.BY_CHOICES[:-1]), text)
+
+        readme = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "README.md"),
+                       encoding="utf-8")
+        commands = [line.split("#")[0].strip()
+                    for block in re.findall(r"```bash\n(.*?)```", readme, re.S)
+                    for line in block.splitlines() if re.match(r"tokenmeter( |$)", line)]
+        options = {o for c in commands for o in re.findall(r"--[a-z][a-z-]*", c)}
+        self.assertTrue({"--by", "--html", "--rebuild-ledger"} <= options, options)
+        for option in sorted(options):
+            with self.subTest(option=option):
+                self.assertRegex(text, r"[\s\[]%s[\s\]]" % re.escape(option))
+        examples = [re.split(r"\s{2,}", line.strip())[0]
+                    for line in tm.HELP_EXAMPLES.splitlines() if line.startswith("  tokenmeter")]
+        self.assertGreaterEqual(len(examples), 4)
+        for example in examples:
+            with self.subTest(example=example):
+                self.assertIn(example, commands)
+
+    def test_the_dashboard_is_written_and_opened(self):
+        """--html had no test through the command line: it writes the page to
+        the path given, says where, and asks the system to open it."""
+        self.write("a.jsonl", record("msg_1", out=1000))
+        out = os.path.join(self.tmp, "dash.html")
+        with unittest.mock.patch.object(tm.subprocess, "run") as run, \
+                unittest.mock.patch("sys.platform", "darwin"):
+            printed = cli("--html", out, "--no-ledger")
+        self.assertEqual(printed, f"wrote {out}\n")
+        run.assert_called_once_with(["open", out], check=False)
+        self.assertEqual(list(payload_of(slurp(out, encoding="utf-8"))["views"]), ["all"])
+
+    def test_the_settings_table_names_every_variable(self):
+        """README's Settings table left out TOKENMETER_PRICE_CACHE, which the
+        engine read under its bare name. Every TOKENMETER_ variable now has a
+        named constant, and the table has a row for each one."""
+        readme = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "README.md"),
+                       encoding="utf-8")
+        table = readme.split("## Settings", 1)[1].split("\n## ", 1)[0]
+        names = {v for k, v in vars(tm).items() if k.endswith("_ENV") and isinstance(v, str)}
+        self.assertIn("TOKENMETER_PRICE_CACHE", names)
+        # The status line's own setting, read only there. Its source is read
+        # rather than imported, because importing it sets up a run.
+        statusline = slurp(os.path.join(os.path.dirname(tm.__file__), "statusline.py"),
+                           encoding="utf-8")
+        own = set(re.findall(r'^[A-Z_]+_ENV = "(TOKENMETER_[A-Z_]+)"$', statusline, re.M))
+        self.assertEqual(own, {"TOKENMETER_STATUS_TOKENS"})
+        names |= own
+        for name in sorted(names):
+            with self.subTest(name=name):
+                self.assertIn("| `%s` |" % name, table)
+        for source in (slurp(tm.__file__, encoding="utf-8"), statusline):
+            for name in re.findall(r"TOKENMETER_[A-Z_]+", source):
+                self.assertIn(name, names)
 
 
 if __name__ == "__main__":

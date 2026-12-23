@@ -96,6 +96,21 @@ class TestPublishedRates(Base):
         self.assertEqual({(p, a, m) for p, t in tm.TABLES.items()
                           for a, m in getattr(t, "ALIASES", {}).items()}, want)
 
+    def test_an_unknown_model_is_priced_at_its_makers_fallback_and_flagged(self):
+        """A model no table knows must not be free, nor priced at a retired or
+        cheaper model than the maker's current one, nor go unmarked."""
+        want = {"anthropic": "claude-opus-5", "openai": "gpt-6-astra", "google": "gemini-3.1-pro-preview",
+                "xai": "grok-4.7", "deepseek": "deepseek-v4-pro", "mistral": "mistral-large-4",
+                "moonshot": "kimi-k3", "zai": "glm-5.3", "minimax": "MiniMax-M3", "mimo": "mimo-v2.6-pro"}
+        u = usage(inp=1000, read=1000, out=1000)
+        for provider in tm.TABLES:
+            with self.subTest(provider=provider):
+                got = tm.price_record("no-such-model", u, when=PEAK, provider=provider)
+                known = tm.price_record(want[provider], u, when=PEAK, provider=provider)
+                self.assertTrue(got["_unknown_model"])
+                self.assertFalse(known["_unknown_model"])
+                self.assertEqual([got[c] for c in tm.COMPONENTS], [known[c] for c in tm.COMPONENTS])
+
     def test_only_deepseek_is_cheaper_off_peak(self):
         """DeepSeek charges half outside 01:00 to 04:00 and 06:00 to 10:00 UTC,
         Monday to Friday. No other page prints a time-of-day price."""

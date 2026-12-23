@@ -851,6 +851,19 @@ class TestCodexIncompleteResponses(Base):
         tm.codex.reset()
         self.assertEqual(tm.codex.notes(), [])
 
+    def test_two_incomplete_responses_in_a_row_are_two_calls(self):
+        """Each incomplete response writes its own token_count; were they
+        merged, one call of their summed input could cross a long-context
+        threshold neither crossed."""
+        a, b, c = _codex_usage(1000, out=50), _codex_usage(2000, out=0), _codex_usage(3000, out=0)
+        ab = {k: a[k] + b[k] for k in a}
+        abc = {k: ab[k] + c[k] for k in a}
+        path = self.write_session(_codex_session(_codex_record(a), _codex_count(a, a),
+                                         _codex_record(b, "resp_2"), _codex_count(ab, a),
+                                         _codex_record(c, "resp_3"), _codex_count(abc, a)))
+        self.assertEqual(self.inputs(path), [1000, 2000, 3000])
+        self.assertEqual(tm.codex.notes(), [])
+
 
 class TestGeminiCliAdapter(Base):
     """Built from the published source and labelled unverified."""
@@ -1028,6 +1041,18 @@ class TestGeminiCliHome(Base):
         value as a folder would look in the current one and miss ~/.gemini."""
         path = _gemini_home(self.home)
         self.assertEqual(self.found(GEMINI_CLI_HOME=""), [path])
+
+    def test_a_tilde_in_gemini_cli_home_is_not_expanded(self):
+        """Gemini CLI uses GEMINI_CLI_HOME as given and never expands a ~ in
+        it (packages/core/src/utils/paths.ts:22-28 at 6814e00), so with the
+        value "~" its sessions are under a folder named ~, not under the home
+        folder. A reader that expanded it read ~/.gemini instead and counted
+        sessions Gemini CLI had not written there as this run's."""
+        with unittest.mock.patch.dict(os.environ, {"GEMINI_CLI_HOME": "~", "HOME": self.home,
+                                                   "USERPROFILE": self.home}):
+            roots = gemini_cli.default_roots()
+        self.assertEqual(roots, [os.path.join("~", ".gemini", "tmp"),
+                                 os.path.join("~", ".cache", ".gemini", "tmp")])
 
 
 class TestOpenCodeAdapter(Base):
@@ -1661,6 +1686,47 @@ class TestDeepSeekHarnessAdapter(Base):
         self.assertEqual(overall["calls"], 6)
         self.assertIn("1 compressed DeepSeek Harness session (.jsonl.zstd) could not be read", notes)
 
+    def test_a_failed_attempt_takes_the_route_of_its_own_request(self):
+        """A retry on another route logs a new request/context before its
+        request, after the failed attempt settled. Reading the route at the
+        end of the step gave the failed call the fallback's model."""
+        path = self.session_file(_DSH_API, _DSH_S2)
+        lines = slurp(path).splitlines()
+        fallback = json.dumps({"type": "request/context", "seq": 9, "time": 1791037212900,
+                               "data": {"provider": "deepseek-official", "model": "deepseek-flash",
+                                        "contextWindow": 1000000}})
+        at = next(i for i, l in enumerate(lines) if '"llm/retry-started"' in l) + 1
+        with open(path, "w") as f:
+            f.write("\n".join(lines[:at] + [fallback] + lines[at:]) + "\n")
+        rows = self.read_all([path])
+        attempt = [ev for k, ev in rows if k.startswith("deepseek-harness:attempt:")]
+        self.assertEqual((attempt[0]["provider"], attempt[0]["model"]),
+                         ("anthropic", "claude-sonnet-4-5"))
+
+    def test_a_message_without_data_usage_reads_its_stream(self):
+        """The harness meters a message by data.usage, or else the last usage
+        chunk in its stream (token-meter usageOf). Reading data.usage alone
+        lost such a call."""
+        path = self.session_file(_DSH_DEMO, _DSH_S1)
+        lines = slurp(path).splitlines()
+        for i, l in enumerate(lines):
+            if "5e01" in l and '"assistant/message"' in l:
+                ev = json.loads(l)
+                del ev["data"]["usage"]
+                lines[i] = json.dumps(ev)
+        with open(path, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        rows = dict(self.read_all([path]))
+        self.assertEqual(rows["deepseek-harness:9c4f1d2e-7a3b-4e5c-8d6f-1a2b3c4d5e01"]["_usage"]["input_tokens"],
+                         9412)
+
+
+class TestReaderStatus(Base):
+    def test_only_a_reader_run_on_real_logs_is_called_verified(self):
+        """A reader built from a harness's source alone must say so on every
+        report. Move one here once its figures match real logs."""
+        self.assertEqual({n for n, a in tm.ADAPTERS.items() if a.STATUS == "verified"}, {"claude-code"})
+
 
 class TestTokenCounts(Base):
     """Codex, Gemini CLI and OpenCode each kept their own copy of the rule for reading a count from
@@ -1699,6 +1765,15 @@ class TestTokenCounts(Base):
                     '"cached":0,"thoughts":0,"tool":0,"total":50}}\n')
         (_, ev), = list(gemini_cli.records(gemini_file))
         self.assertEqual((ev["_usage"]["input_tokens"], ev["_usage"]["output_tokens"]), (50, 0))
+
+    def test_opencode_still_reads_a_negative_count_as_none(self):
+        from adapters import opencode
+        _, ev = opencode._event("opencode:k", 0, "gpt-6-sol", "openai", "", "ses_1",
+                                {"input": -5, "output": 3.9, "reasoning": True,
+                                 "cache": {"read": 2, "write": float("nan")}})
+        u = ev["_usage"]
+        self.assertEqual((u["input_tokens"], u["output_tokens"], u["cache_read_input_tokens"],
+                          u["cache_creation"]["ephemeral_5m_input_tokens"]), (0, 3, 2, 0))
 
 
 _CX_FIXTURE = os.path.join(FIXTURES, "codex", "remote_compaction.jsonl")
@@ -1919,6 +1994,15 @@ class TestCodexHome(Base):
                 self.assertEqual(len(notes), 1)
                 self.assertIn(f"CODEX_HOME is {value!r}", notes[0])
                 self.assertIn("read from ~/.codex", notes[0])
+
+    def test_an_empty_value_is_the_default(self):
+        """Bug guarded: Codex treats an empty CODEX_HOME as unset, so the
+        reader reads ~/.codex and has nothing to report."""
+        roots, notes = self.roots("")
+        default = os.path.join(self.tmp, ".codex")
+        self.assertEqual(roots, [os.path.join(default, "sessions"),
+                                 os.path.join(default, "archived_sessions")])
+        self.assertEqual(notes, [])
 
 
 def _note_texts(run):
@@ -2193,6 +2277,14 @@ class TestOpenCodeDataFolderVariable(Base):
         self.assertEqual(roots, [os.path.join(self.tmp, "home", ".local", "share", "opencode")])
         self.assertEqual(len(notes), 1)
 
+    def test_an_absolute_value_is_followed_as_it_stands(self):
+        """An absolute XDG_DATA_HOME is OpenCode's data folder, trailing
+        space included: no note, and the folder read is OpenCode's own."""
+        value = os.path.join(self.tmp, "xdg ")
+        roots, notes = self.roots_and_notes(value)
+        self.assertEqual(roots, [os.path.join(value, "opencode")])
+        self.assertEqual(notes, [])
+
 
 class TestOpenCodeDatabaseVariable(Base):
     """OPENCODE_DB as OpenCode's databasePath() reads it at d9184f2: the
@@ -2224,6 +2316,26 @@ class TestOpenCodeDatabaseVariable(Base):
             _opencode_db(os.path.join(self.tmp, "home", "x.db"), "openai", "gpt-6.1-sol",
                          mid="msg_home0001")
             self.assertEqual(self.found("~/x.db"), ["opencode.db", os.path.join("~", "x.db")])
+
+    def test_the_value_is_not_stripped(self):
+        """OpenCode takes the value as it stands, spaces included, so a value
+        with a leading space names a different file from the one without: the
+        reader stripped it and read the wrong file, or none."""
+        _opencode_db(os.path.join(self.root, " spaced.sqlite"), "openai", "gpt-6.1-sol")
+        self.assertEqual(self.found(" spaced.sqlite"), [" spaced.sqlite", "opencode.db"])
+
+    def test_memory_adds_nothing(self):
+        """:memory: is a database that never reaches disk: nothing more to read,
+        and no file of that name is looked for."""
+        with open(os.path.join(self.root, ":memory:"), "w") as f:
+            f.write("not a database")
+        self.assertEqual(self.found(":memory:"), ["opencode.db"])
+
+    def test_an_empty_value_reads_the_default_databases_only(self):
+        """An empty OPENCODE_DB names the data folder itself, which OpenCode
+        cannot open, so it records nothing there: the reader neither fails on
+        the folder nor stops reading the databases already in it."""
+        self.assertEqual(self.found(""), ["opencode.db"])
 
 
 _KILO_HERE = os.path.join(FIXTURES, "kilo-code")

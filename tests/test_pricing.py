@@ -19,6 +19,9 @@ from helpers import FIXTURES, Base, cli, cost_of, slurp, tm, usage
 UTC = dt.timezone.utc
 
 
+M = 1_000_000
+
+
 class TestPricing(Base):
 
     def test_dated_snapshot_suffix(self):
@@ -485,6 +488,55 @@ class TestListPricesCacheWrites(Base):
 
         row = self.TABLE.PRICES["no-discount-model"][0]
         self.assertEqual(tm.write_mults(row, self.TABLE), (1.25, 2.0))
+
+
+class TestMistralLarge4DatedRows(Base):
+    """Mistral Large 4's three prices, each from the day the table starts
+    it: the launch sale, $1.36 from 21 October 2026, $0.70 from 1 November
+    2026 (pricing/mistral.py gives the archive captures behind each day)."""
+
+    NOW = (0.70, 2.10, 0.07)
+
+    def cost(self, when, model="mistral-large-4"):
+        return cost_of(tm.price_record(model, usage(inp=M, out=M, read=M), when=when,
+                                       provider="mistral"))
+
+    def test_a_call_with_no_timestamp_takes_todays_price(self):
+        """Guards a call with no timestamp, or under --current-rates, being
+        priced at the launch sale, the first row, rather than the price in
+        force now."""
+        self.assertAlmostEqual(self.cost(None), sum(self.NOW), places=9)
+        tm.CURRENT_RATES.append(True)
+        self.assertAlmostEqual(self.cost(local(2026, 10, 10, 12, 0)), sum(self.NOW), places=9)
+
+
+class TestMoonshotRules(Base):
+    def cost(self, model, when=None, **kw):
+        return tm.price_record(model, usage(**kw), when=when, provider="moonshot")
+
+    def test_one_output_price_whatever_the_thinking(self):
+        """The page prints one output price per model, thinking or not, so
+        thinking tokens must cost exactly what other output does."""
+        plain = self.cost("kimi-k2.6", out=1_000_000)
+        thinking = self.cost("kimi-k2.6", out=1_000_000, think=600_000)
+        self.assertAlmostEqual(cost_of(plain), 4.00, places=9)
+        self.assertAlmostEqual(cost_of(thinking), cost_of(plain), places=9)
+
+
+class TestGoogleRules(Base):
+    def test_aliases_and_snapshots_reach_their_rows(self):
+        """Google spells some ids two ways, and stable versions carry -001.
+        Each spelling must reach the same row, recognised; an unmatched one
+        was priced at the fallback with a warning."""
+        for alias, mid in (("gemini-3.1-pro-preview-customtools", "gemini-3.1-pro-preview"),
+                           ("gemini-2.5-flash-preview-09-25", "gemini-2.5-flash-preview-09-2025"),
+                           ("gemini-2.5-flash-lite-06-17", "gemini-2.5-flash-lite-preview-06-17"),
+                           ("gemini-2.0-flash-001", "gemini-2.0-flash"),
+                           ("gemini-2.0-flash-lite-001", "gemini-2.0-flash-lite"),
+                           ("gemini-1.5-flash-8b-001", "gemini-1.5-flash-8b")):
+            row, ok = tm.lookup(alias, provider="google")
+            self.assertTrue(ok, alias)
+            self.assertEqual(row, tm.TABLES["google"].PRICES[mid][-1], alias)
 
 
 if __name__ == "__main__":

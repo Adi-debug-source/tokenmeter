@@ -666,6 +666,31 @@ class TestExchangeRates(Base):
         self.assertEqual((s["rate_when"], s["rate_live"]), (tm.FX_ESTIMATE_OFFLINE, False))
         self.assertEqual(self.requests, [])
 
+    def test_a_run_asks_once_even_where_nothing_can_be_saved(self):
+        """With the rate file unwritable, every call in a run fetched again."""
+        tm.ONLINE_LOOKUP[0] = True
+        tm.FX_CACHE = os.path.join(self.tmp, "no-such-folder", "fx_rates.json")
+        answers = [tm.fx_rates() for _ in range(3)]
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(answers, [(tm.FALLBACK_RATES, tm.FX_ESTIMATE, False)] * 3)
+
+    def test_a_file_from_before_fetch_times_is_dated_by_its_last_write(self):
+        """Files written by earlier versions carry no fetch time."""
+        with open(tm.FX_CACHE, "w") as f:
+            json.dump({"rates": {"USD": 1.0, "GBP": 0.5}, "when": self.WHEN, "live": True}, f)
+        self.assertTrue(self.new_run()[2])
+        old = time.time() - 48 * 3600
+        os.utime(tm.FX_CACHE, (old, old))
+        self.assertEqual(self.new_run()[1], f"cached, {self.WHEN}")
+
+    def test_online_a_fresh_saved_rate_needs_no_request(self):
+        """The memo and the failure record must not stop a fresh rate being
+        read from the file as it always was."""
+        tm.ONLINE_LOOKUP[0] = True
+        self.save(1)
+        self.assertEqual(tm.fx_rates(), ({"USD": 1.0, "GBP": 0.5}, self.WHEN, True))
+        self.assertEqual(self.requests, [])
+
 
 # Anthropic: the page reader in pricing/anthropic.py, run on a saved copy of
 # the page with a faked fetch, and each rule the table models.
@@ -926,6 +951,19 @@ class TestOpenAIPageReader(Base):
         self.table.page_rates(fetch, tm.md_tables)
         self.assertEqual(self.urls, [self.table.SOURCE_MD])
 
+    def test_the_long_context_threshold_is_read_from_the_footnote(self):
+        """Guards long_over being assumed: it comes from the page's footnote
+        (">272K input tokens"), follows a changed footnote, and falls back to
+        LONG_OVER only when the footnote is gone."""
+        rates, _ = self.read(self.page)
+        self.assertEqual(rates["gpt-5.4"]["long_over"], 272_000)
+        self.assertNotIn("long_over", rates["gpt-5.4-mini"])
+        rates, _ = self.read(self.page.replace(">272K input tokens", ">300K input tokens"))
+        self.assertEqual(rates["gpt-5.4"]["long_over"], 300_000)
+        gone = "\n".join(l for l in self.page.splitlines() if not l.startswith("Short context:"))
+        rates, _ = self.read(gone)
+        self.assertEqual(rates["gpt-5.4"]["long_over"], self.table.LONG_OVER)
+
 
 # Google (Gemini API): the page reader in pricing/google.py, run on a saved
 # copy of the page with a faked fetch, and each rule the table models.
@@ -1053,6 +1091,18 @@ class TestGooglePageReaderOnTheSavedPage(Base):
         rates, unknown = self.read(page)
         self.assertNotIn("gemini-4.5-flash-lite", rates)
         self.assertEqual(unknown, ["gemini-4.5-flash-lite"])
+
+    def test_a_model_with_no_priority_table_has_no_fast_figures(self):
+        """A tier is read from its own table only. Searching past the end of
+        a section's tiers would hand one model the next model's Priority
+        figures; with the Priority tables taken out, no model has any."""
+        page = self.html.replace('{% tab title="Priority" %}', '{% tab title="Removed" %}')
+        rates, _ = self.read(page)
+        for mid, r in rates.items():
+            self.assertNotIn("fast_in", r, mid)
+            for h in r.get("_history", []):
+                self.assertNotIn("fast_in", h, mid)
+        self.assertEqual(rates["gemini-2.5-flash"]["in"], 0.30)
 
 
 # Mistral: why --check-prices stopped finding Mistral Large 3 and Mistral
@@ -1557,6 +1607,42 @@ class TestSavedPages(Base):
                 self.assertEqual((c["error"], c["diffs"], c["unlisted"], c["matched"]), ("", [], [], matched))
                 if provider != "google":    # newer models than the saved copy
                     self.assertEqual((c["absent"], c["expected"]), ([], matched))
+
+
+class TestGooglePageReader(Base):
+    """pricing/google.py reads Google's page in Markdoc: one "## " heading per
+    model, its id in backticks, then a Standard tab holding a table of
+    three-cell rows. The real page is not fetched here; these blocks are
+    shaped like it. They were HTML until the page moved to
+    aistudio.google.com and the reader with it (2 November 2026)."""
+
+    def page(self, *models):
+        """One block per (id, input cell, output cell, caching cell)."""
+        out = ""
+        for mid, inp, out_, cache in models:
+            rows = "---\n".join(f"* {label}\n* Not available\n* {paid}\n"
+                                for label, paid in (("Input price", inp),
+                                                    ("Output price (including thinking tokens)", out_),
+                                                    ("Context caching price", cache)))
+            out += (f'## {mid}  {{% id="{mid}" %}}\n*[`{mid}`](/docs/models/{mid})*\n'
+                    f'{{% tabs %}}\n{{% tab title="Standard" %}}\n{{% table %}}\n{rows}'
+                    f'{{% /table %}}\n{{% /tab %}}\n{{% /tabs %}}\n')
+        return out
+
+    def test_a_text_model_with_a_new_kind_of_name_is_flagged_as_unlisted(self):
+        """The unlisted filter named only ids shaped gemini-N-pro, -flash or
+        -flash-lite, so Gemini 4 Argon sat on the page for three days with
+        --check-prices saying every model matched. Any gemini-N-<word> text
+        model counts now; live, transcription, speech, image, audio, embedding
+        and robotics models are still left out, as they always were."""
+        names = ("gemini-5-boron", "gemini-4.2-pro-preview", "gemini-4.1-flash-lite",
+                 "gemini-4-live", "gemini-4-transcribe", "gemini-4-flash-tts", "gemini-4-flash-image",
+                 "gemini-4-flash-live-preview", "gemini-4-audio", "gemini-embedding-3",
+                 "gemini-4-argon")
+        page = self.page(*((m, "$1.00", "$2.00", "$0.10") for m in names))
+        rates, unknown = tm.TABLES["google"].page_rates(lambda url: page, tm.md_tables)
+        self.assertEqual(set(rates), set(names))
+        self.assertEqual(unknown, ["gemini-4.1-flash-lite", "gemini-4.2-pro-preview", "gemini-5-boron"])
 
 
 if __name__ == "__main__":
