@@ -527,5 +527,97 @@ class TestControlCharacters(Base):
                 self.assert_printable(self.raw("--by", by, "--sessions"))
 
 
+class TestPlanValue(Base):
+    """--plan sets this calendar month's use at API rates against what the
+    user pays a month. The price below is invented."""
+
+    def history(self):
+        """(a call this month, one the month before), each a dollar amount."""
+        now = dt.datetime.now().astimezone()
+        before = noon((now.date().replace(day=1) - dt.timedelta(days=1)).isoformat())
+        self.write("a.jsonl", record("msg_now", ts=now.isoformat(), out=1_000_000),
+                   record("msg_before", ts=before.isoformat(), out=3_000_000), record("msg_undated", ts="", out=5000))
+        return tm.price_record("claude-opus-5", usage(out=1_000_000), when=now)["output"]
+
+    def test_only_this_months_calls_count_towards_it(self):
+        """Last month's use belongs to last month's payment, and an undated
+        call to neither, so the multiple is this month's alone. Every face
+        gets it from the one function, and none without a plan."""
+        used = self.history()
+        for argv in (["--json"], ["--summary-json"]):
+            with self.subTest(argv=argv):
+                got = json.loads(cli(*argv, "--plan", "5"))["plan"]
+                self.assertEqual(set(got), {"paid", "used", "multiple"})
+                self.assertAlmostEqual(got["used"], used, places=9)
+                self.assertAlmostEqual(got["paid"], 5, places=9)
+                self.assertAlmostEqual(got["multiple"], used / 5, places=9)
+        text = cli("--plan", "5")
+        self.assertRegex(text, r"this month so far +" + re.escape(tm.money(used)))
+        self.assertRegex(text, r"you pay +\$5\.00 +%.1fx its price in use" % (used / 5))
+        self.assertNotIn("your plan", cli())
+        self.assertNotIn("plan", json.loads(cli("--json")))
+        self.assertIsNone(json.loads(cli("--summary-json"))["plan"])
+
+    def test_the_price_is_in_the_reports_currency_or_its_own(self):
+        """25 pounds read as 25 dollars would make every multiple a third
+        too high."""
+        self.history()
+        pounds = 25 / tm.FALLBACK_RATES["GBP"]
+        for argv, paid in ((["--plan", "25 GBP"], pounds), (["--plan", "25gbp"], pounds),
+                           (["--plan", "25", "--currency", "GBP"], pounds),
+                           (["--plan", "25 USD", "--currency", "GBP"], 25.0)):
+            with self.subTest(argv=argv):
+                self.assertAlmostEqual(json.loads(cli("--json", *argv))["plan"]["paid"], paid, places=9)
+        self.assertRegex(cli("--plan", "25", "--currency", "GBP"), r"you pay +£25\.00 ")
+
+
+class TestInstallerSettings(Base):
+    """install.sh is never run by the tests. The Python it edits Claude
+    Code's settings.json with is cut out of it and run on one made here."""
+
+    def edit_settings(self, path, before="", mode="set"):
+        script = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "install.sh"), encoding="utf-8")
+        start = script.index("<<'PY'\n") + len("<<'PY'\n")
+        code = os.path.join(self.tmp, "edit.py")
+        with open(code, "w") as f:
+            f.write(script[start:script.index("\nPY\n", start)] + "\n")
+        return subprocess.run(["/bin/sh", "-c", before + 'exec "$@"', "sh", sys.executable, "-B", code, path,
+                               mode, "python3 tokenmeter/statusline.py"], capture_output=True, text=True, timeout=60)
+
+    def test_a_write_cut_short_leaves_the_settings_as_they_were(self):
+        """install.sh opened settings.json for writing and then wrote it, so
+        a full disk or a crash between the two left Claude Code with an empty
+        or half-written file. Here no file can be written to at all. Nothing
+        is left behind, half a private file least of all, and the installer
+        goes on."""
+        folder = os.path.join(self.tmp, "claude")
+        os.makedirs(folder)
+        path = os.path.join(folder, "settings.json")
+        with open(path, "w") as f:
+            f.write('{"model": "opus"}\n')
+        done = self.edit_settings(path, before="ulimit -f 0; ")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("so it was left alone", done.stdout)
+        self.assertNotIn("status line added", done.stdout)
+        self.assertEqual(slurp(path), '{"model": "opus"}\n')
+        self.assertEqual(os.listdir(folder), ["settings.json"])
+
+    def test_a_linked_settings_file_stays_linked_and_keeps_its_mode(self):
+        """Swapping a new file in would replace the link a dotfiles folder
+        uses, and open a private file to every account."""
+        real, link = os.path.join(self.tmp, "real.json"), os.path.join(self.tmp, "settings.json")
+        with open(real, "w") as f:
+            f.write('{"model": "opus"}\n')
+        os.chmod(real, 0o600)
+        os.symlink(real, link)
+        done = self.edit_settings(link)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(os.stat(real).st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(slurp(real)), {"model": "opus", "statusLine": {
+            "type": "command", "command": "python3 tokenmeter/statusline.py", "padding": 0}})
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.startswith("settings.json.")], [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

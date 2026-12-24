@@ -26,7 +26,7 @@ On a subscription, a coding agent's usage is not billed per token, so you never 
 
 <table>
 <tr><td><b>Four ways to see it</b></td><td>A menu bar app, a status line for Claude Code, a terminal report and an offline dashboard, all showing one engine's figures.</td></tr>
-<tr><td><b>Numbers you can check</b></td><td>Claude Code's figures match its own <code>total_cost_usd</code> to ten decimal places. 199 tests, most guarding a bug that was once real.</td></tr>
+<tr><td><b>Numbers you can check</b></td><td>Claude Code's figures match its own <code>total_cost_usd</code> to ten decimal places. 213 tests, most guarding a bug that was once real.</td></tr>
 <tr><td><b>Every rate from its maker</b></td><td>Ten providers' price tables, each rate read from the provider's own page, dated, pinned by a test and compared with the live page daily.</td></tr>
 <tr><td><b>Yours alone</b></td><td>Standard-library Python and a small Swift app. No packages, no account, no telemetry.</td></tr>
 </table>
@@ -71,9 +71,10 @@ One engine works everything out, and four faces show it.
 The running figure, always visible, refreshed every 90 seconds, and a short menu under it: today, the last 7 days, the last 30 and all time, each with its tokens beside it if you like. Click one to put it in the menu bar.
 
 - **Caching saved** says in one line what caching was worth, all time.
-- **A warning row** appears only when a note needs attention, such as unverified readers carrying a real share of the total or a price page that no longer matches. Every note is in its submenu and on the dashboard.
+- **What your plan is worth**, once you type what you pay a month in Preferences: this month's use at API rates, what you pay and how many times over it is. Nothing is looked up and no account is needed.
+- **A warning row** appears only when a note needs attention, such as unverified readers carrying a real share of the total or a price page that no longer matches for a model you have used. Every note is in its submenu and on the dashboard.
 - **Where Today Went** follows the period you ticked: its cost split into cache writes, cache reads, output and input, in the dashboard's colours, then the all-time split by model. **Break Down By** inside it switches that to harness or provider.
-- **Preferences** (Cmd+comma) holds the currency, one of seven, and Show Tokens.
+- **Preferences** (Cmd+comma) holds the currency, one of seven, your monthly plan's price if you want it compared, and Show Tokens.
 
 The image is the real app running against the demo history.
 
@@ -106,6 +107,7 @@ tokenmeter --sessions           # the dearest sessions
 tokenmeter --html               # the dashboard, written to ~/Downloads and opened
 tokenmeter --html --no-open     # the dashboard, written but not opened
 tokenmeter --currency GBP       # USD is the default; GBP, EUR, INR, CAD, AUD and JPY also work
+tokenmeter --plan 30            # what you pay a month, beside this month's use at API rates
 tokenmeter --list-adapters      # which harnesses were found, and how far to trust each
 tokenmeter --list-prices        # every model with a checked price, and its rates
 tokenmeter --check-prices       # compare every price table with the provider's live page
@@ -132,7 +134,7 @@ Tokenmeter's only claim is that its numbers are right, so most of the work in it
 - **Each call is counted once.** Harnesses write the same response several times: once per streamed block, again when a session is resumed or forked. Counting log lines overstates usage several times over; Tokenmeter keys every call by its response id and keeps the complete copy.
 - **History outlives the logs.** Claude Code deletes transcripts after 30 days by default. Tokenmeter keeps its own ledger of tokens, never money, so 'all time' does not shrink and the whole history reprices when a rate table changes.
 - **Rates are dated.** A price change is a new dated row, never an edit, so a call is always priced at the rate in force on the day it was made.
-- **Most of its tests guard a bug that was once real.** There are 199, standard library only, with no network, and they run in about three seconds. Each names in its docstring the bug it guards. CI runs them on macOS and, on Linux, under Python 3.9, 3.13, 3.14 and 3.15, where everything must also compile with warnings as errors.
+- **Most of its tests guard a bug that was once real.** There are 213, standard library only, with no network, and they run in about four seconds. Each names in its docstring the bug it guards. CI runs them on macOS and, on Linux, under Python 3.9, 3.13, 3.14 and 3.15, where everything must also compile with warnings as errors.
 - **No packages, no account, no telemetry.** The engine is standard-library Python. A report fetches only public price lists, pricing pages and exchange rates, and `--offline` stops those.
 
 ## How it works
@@ -154,9 +156,9 @@ flowchart LR
 3. **Price.** Each call is priced from its own provider's table at the rate in force that day.
 4. **Remember.** Every priced call is written to a ledger, `~/.claude/cost-ledger.jsonl`, so history outlives the logs.
 
-All the arithmetic lives in `tokenmeter.py`, about 4,500 lines of standard-library Python. The adapters only read, the price tables only hold rates, and the menu bar app (Swift and AppKit), the status line and the dashboard (plain JavaScript and SVG, no libraries) only display what the engine computes. A second copy of any calculation is treated as a bug.
+All the arithmetic lives in `tokenmeter.py`, about 4,800 lines of standard-library Python. The adapters only read, the price tables only hold rates, and the menu bar app (Swift and AppKit), the status line and the dashboard (plain JavaScript and SVG, no libraries) only display what the engine computes. A second copy of any calculation is treated as a bug.
 
-It is quick enough for the menu bar to run every 90 seconds. A transcript that has not changed since the last run is not read again, so on a history of 2,422 transcripts holding 3 GB the menu bar's refresh takes 4.4 seconds where it took 14.7, and every figure, note and ledger row comes out the same. `python3 tests/bench.py` measures it on an invented history of the same shape.
+It is quick enough for the menu bar to run every 90 seconds. A refresh keeps the total of every call that can no longer change and adds only the transcripts in use, so on a history of 151,000 calls in 6 GB of transcripts it takes about half a second where counting everything takes 8, and every figure, note and ledger row comes out the same. Each new day, and anything that could change an old call, still counts everything. `python3 tests/bench.py` measures it on an invented history of the same shape.
 
 ```bash
 tokenmeter --no-ledger          # price only what the logs hold
@@ -193,21 +195,21 @@ Every rate is in `pricing/`, one file per provider, each saying where its figure
 
 There are three levels of confidence, and every report says which one each figure has:
 
-1. **Confirmed against real usage.** Checked against the provider's published page *and* against real bills or the harness's own cost figures. Anthropic: all 29 models. 21 are read from its current page, three of them retired but still shown there; the other 8 are retired and no longer shown, kept at the last price Anthropic published. The table has been measured against Claude Code's own cost figures on nine of the 21.
+1. **Confirmed against real usage.** Checked against the provider's published page *and* against real bills or the harness's own cost figures. Anthropic: all 31 models. 23 are read from its current page, four of them retired but still shown there; the other 8 are retired and no longer shown, kept at the last price Anthropic published. The table has been measured against Claude Code's own cost figures on ten of the 23.
 2. **Confirmed against the published page.** Read figure by figure from the provider's own pricing page, checked a second time independently, and pinned by a test; every report rereads the live page once a day, and `--check-prices` re-confirms it at any time. Not yet compared with anyone's real bill. OpenAI, Google, xAI, DeepSeek, Mistral, Moonshot, Z.ai, MiniMax and Xiaomi MiMo.
 3. **Looked up online.** Any model not in the tables, priced at startup from the provider's page or LiteLLM's public list, and labelled as looked up wherever it appears. This is how Qwen and every other provider are priced.
 
 | Provider | Models | Page checked | Against real bills |
 |---|---|---|---|
-| Anthropic | 29 (11 retired) | 19 Nov 2026 | **yes** |
-| OpenAI | 77 (37 retired) | 19 Nov 2026 | not yet |
-| Google (Gemini API) | 32 (19 retired) | 19 Nov 2026 | not yet |
+| Anthropic | 31 (12 retired) | 22 Dec 2026 | **yes** |
+| OpenAI | 87 (43 retired) | 22 Dec 2026 | not yet |
+| Google (Gemini API) | 33 (22 retired) | 19 Dec 2026 | not yet |
 | xAI | 8 (1 retired) | 20 Nov 2026 | not yet |
 | DeepSeek | 2 | 2 Nov 2026 | not yet |
-| Mistral | 10 (3 retired) | 2 Nov 2026 | not yet |
-| Moonshot (Kimi) | 6 | 19 Nov 2026 | not yet |
-| Z.ai (GLM) | 17 | 27 Oct 2026 | not yet |
-| MiniMax | 2 | 2 Nov 2026 | not yet |
+| Mistral | 15 (4 retired) | 19 Dec 2026 | not yet |
+| Moonshot (Kimi) | 7 | 22 Dec 2026 | not yet |
+| Z.ai (GLM) | 18 | 19 Dec 2026 | not yet |
+| MiniMax | 4 | 19 Dec 2026 | not yet |
 | Xiaomi MiMo | 3 | 2 Nov 2026 | not yet |
 
 ![Checking the tables against the live pages](docs/screenshots/terminal-check-prices.png)
@@ -282,7 +284,7 @@ The most useful contribution is a check against reality: a figure compared with 
 
 - A new harness: [adapters/README.md](adapters/README.md)
 - A new or changed price: [pricing/README.md](pricing/README.md)
-- Before anything else: `python3 tests/test_tokenmeter.py` (standard library only, about three seconds)
+- Before anything else: `python3 tests/test_tokenmeter.py` (standard library only, about four seconds)
 - How fast it is: `python3 tests/bench.py`
 - How it is kept correct: [MAINTENANCE.md](MAINTENANCE.md)
 - What changed in each version: [CHANGELOG.md](CHANGELOG.md)

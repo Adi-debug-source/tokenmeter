@@ -101,7 +101,7 @@ class TestPublishedRates(Base):
         cheaper model than the maker's current one, nor go unmarked."""
         want = {"anthropic": "claude-opus-5", "openai": "gpt-6-astra", "google": "gemini-3.1-pro-preview",
                 "xai": "grok-4.7", "deepseek": "deepseek-v4-pro", "mistral": "mistral-large-4",
-                "moonshot": "kimi-k3", "zai": "glm-5.3", "minimax": "MiniMax-M3", "mimo": "mimo-v2.6-pro"}
+                "moonshot": "kimi-k3", "zai": "glm-5.3", "minimax": "MiniMax-M4", "mimo": "mimo-v2.6-pro"}
         u = usage(inp=1000, read=1000, out=1000)
         for provider in tm.TABLES:
             with self.subTest(provider=provider):

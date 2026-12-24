@@ -9,10 +9,14 @@ import AppKit
 import Foundation
 
 let engine = ("~/.claude/tools/tokenmeter/tokenmeter.py" as NSString).expandingTildeInPath
-// Each refresh runs the engine, about 4 seconds of one core on a large
-// history (measured 21 November 2026), so 90 seconds rather than 60 costs a
-// third less; Refresh Now gives a fresh figure at once.
+// Each refresh runs the engine, about half a second on a large history and 9
+// when it counts everything (measured 19 December 2026); Refresh Now gives a
+// fresh figure at once.
 let refreshSeconds: TimeInterval = 90
+// An engine that never answers is stopped after this long; the figure stayed
+// as it was until the app was started again. The first count of a history of
+// several gigabytes takes about a minute.
+let engineLimit: TimeInterval = 600
 
 // Which currencies exist, in what order and what they look like is
 // tokenmeter.py's business, not this file's. These are only what shows before
@@ -26,6 +30,16 @@ var displayCurrency = UserDefaults.standard.string(forKey: "currency") ?? "USD"
 var displayRates: [String: Double] = ["USD": 1.0]
 
 func rate(_ code: String) -> Double { displayRates[code] ?? 1.0 }
+
+// What the user pays a month for a plan, "25 GBP", typed in Preferences and
+// given to the engine as it is, or "" for none, as is anything else saved.
+var planPrice = savedPlan()
+
+func savedPlan() -> String {
+    let saved = UserDefaults.standard.string(forKey: "plan") ?? ""
+    let wanted = #"^\d{1,6}(\.\d{1,2})? [A-Z]{3}$"#
+    return saved.range(of: wanted, options: .regularExpression) == nil ? "" : saved
+}
 
 struct Window {
     var total = 0.0, calls = 0
@@ -45,6 +59,8 @@ struct Snapshot {
     // The engine works these out (caching_summary()); the menu only shows them.
     var savedPct = 0.0
     var multiple = 0.0
+    // What the plan is worth this month (plan_value()), when one is set.
+    var plan: (paid: Double, used: Double, multiple: Double)?
     var rateWhen = ""
     var rateLive = true
     var covered = ""
@@ -123,7 +139,7 @@ func cachingDearer(_ withoutCache: Double, _ withCache: Double) -> Bool {
     withCache - withoutCache > 1e-9 * max(withCache, withoutCache)
 }
 
-func loadSnapshot() -> Snapshot {
+func loadSnapshot(plan: String) -> Snapshot {
     var snap = Snapshot()
 
     guard FileManager.default.fileExists(atPath: engine) else {
@@ -133,19 +149,31 @@ func loadSnapshot() -> Snapshot {
 
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-    task.arguments = [engine, "--summary-json"]
+    task.arguments = [engine, "--summary-json"] + (plan.isEmpty ? [] : ["--plan", plan])
     let pipe = Pipe()
     task.standardOutput = pipe
-    task.standardError = Pipe()
+    // Not a Pipe, which nobody reads: one left unread holds the engine up for
+    // good once it has written 64 KB of warnings.
+    task.standardError = FileHandle.nullDevice
 
     do { try task.run() } catch {
         snap.failed = "could not run python3"
         return snap
     }
+    let stop = DispatchWorkItem { task.terminate() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + engineLimit, execute: stop)
     let out = pipe.fileHandleForReading.readDataToEndOfFile()
     task.waitUntilExit()
+    stop.cancel()
 
+    if task.terminationReason == .uncaughtSignal {
+        snap.failed = "the engine was stopped before it answered"
+        return snap
+    }
     guard let root = (try? JSONSerialization.jsonObject(with: out)) as? [String: Any] else {
+        // An engine that refuses the price, an older one among them, must not
+        // cost the menu its figures.
+        if !plan.isEmpty { return loadSnapshot(plan: "") }
         snap.failed = "no readable output"
         return snap
     }
@@ -171,6 +199,9 @@ func loadSnapshot() -> Snapshot {
     snap.withoutCache = root["without_cache"] as? Double ?? 0
     snap.savedPct = root["saved_pct"] as? Double ?? 0
     snap.multiple = root["multiple"] as? Double ?? 0
+    if let p = root["plan"] as? [String: Double], let paid = p["paid"], let used = p["used"] {
+        snap.plan = (paid, used, p["multiple"] ?? 0)
+    }
     snap.covered = root["covered"] as? String ?? ""
     snap.rateWhen = root["rate_when"] as? String ?? ""
     snap.rateLive = root["rate_live"] as? Bool ?? true
@@ -529,6 +560,8 @@ final class PreferencesWindow: NSWindowController {
     private var currencyPopUp: NSPopUpButton!
     private var ratesNote: NSTextField!
     private var tokensSwitch: NSSwitch!
+    private var planField: NSTextField!
+    private var planCode: NSTextField!
 
     private static let textWidth: CGFloat = 320
 
@@ -564,6 +597,27 @@ final class PreferencesWindow: NSWindowController {
         stack.addArrangedSubview(ratesNote)
 
         stack.setCustomSpacing(16, after: ratesNote)
+        stack.addArrangedSubview(divider())
+        stack.setCustomSpacing(16, after: stack.arrangedSubviews.last!)
+
+        planField = NSTextField(string: "")
+        planField.placeholderString = "None"
+        planField.alignment = .right
+        planField.target = self
+        planField.action = #selector(changePlan)
+        planField.cell?.sendsActionOnEndEditing = true
+        planField.setAccessibilityLabel("Monthly plan price")
+        planField.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        planCode = NSTextField(labelWithString: "")
+        planCode.textColor = .secondaryLabelColor
+        let planRow = labelled("Monthly Plan", planField)
+        planRow.addArrangedSubview(planCode)
+        stack.addArrangedSubview(planRow)
+        let planNote = caption("What you pay a month. The menu then shows what this month's use would "
+                               + "have cost at API rates beside it. Leave it empty for none.")
+        stack.addArrangedSubview(planNote)
+
+        stack.setCustomSpacing(16, after: planNote)
         stack.addArrangedSubview(divider())
         stack.setCustomSpacing(16, after: stack.arrangedSubviews.last!)
 
@@ -611,6 +665,17 @@ final class PreferencesWindow: NSWindowController {
             ratesNote.stringValue = snap.rateLive ? "Live rates, \(snap.rateWhen)" : "Rates: \(snap.rateWhen)"
         }
         tokensSwitch.state = controller.showTokens ? .on : .off
+        showPlan()
+    }
+
+    /// The saved plan, unless the field is being typed in. Its own currency
+    /// stays beside it when the menu's changes: the price did not. With none
+    /// saved, it is the menu's, and the next amount typed is in that.
+    private func showPlan() {
+        guard planField.currentEditor() == nil else { return }
+        let parts = planPrice.split(separator: " ").map(String.init)
+        planField.stringValue = parts.first ?? ""
+        planCode.stringValue = parts.last ?? displayCurrency
     }
 
     func show(_ snap: Snapshot) {
@@ -653,6 +718,24 @@ final class PreferencesWindow: NSWindowController {
         }
     }
 
+    /// Enter, Tab, leaving the field or closing the window. An amount is in
+    /// the currency shown beside it; one that cannot be read is put back.
+    @objc private func changePlan() {
+        let typed = planField.stringValue.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        let was = planPrice.split(separator: " ").first.map(String.init) ?? ""
+        if typed != was {
+            if typed.isEmpty || typed.range(of: #"^\d{1,6}(\.\d{1,2})?$"#, options: .regularExpression) != nil {
+                controller.choosePlan((Double(typed) ?? 0) > 0 ? "\(typed) \(planCode.stringValue)" : "")
+            } else {
+                NSSound.beep()
+            }
+        }
+        // Before the field is left, which sends this action again.
+        planField.stringValue = planPrice.split(separator: " ").first.map(String.init) ?? ""
+        window?.makeFirstResponder(nil)
+        showPlan()
+    }
+
     @objc private func switchTokens() {
         controller.showTokens = tokensSwitch.state == .on
         controller.render()
@@ -663,6 +746,12 @@ final class PreferencesWindow: NSWindowController {
 // Escape and Command-W itself.
 final class PreferencesPanel: NSWindow {
     override func cancelOperation(_ sender: Any?) { close() }
+
+    // An amount still being typed is saved, as every other setting is at once.
+    override func close() {
+        makeFirstResponder(nil)
+        super.close()
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
@@ -718,12 +807,15 @@ final class Controller: NSObject, NSApplicationDelegate {
     func refresh() {
         if busy { return }
         busy = true
+        let plan = planPrice
         DispatchQueue.global(qos: .utility).async {
-            let s = loadSnapshot()
+            let s = loadSnapshot(plan: plan)
             DispatchQueue.main.async {
                 self.snap = s
                 self.busy = false
                 self.render()
+                // Typed while this one was running: asked again at once.
+                if plan != planPrice { self.refresh() }
             }
         }
     }
@@ -851,6 +943,10 @@ final class Controller: NSObject, NSApplicationDelegate {
             middle.append(MenuRows.text(dearer
                 ? "Caching cost \(money(shownSaved)) extra all time, " + String(format: "%.1f%% dearer", -snap.savedPct)
                 : "Caching saved \(money(shownSaved)) all time, " + String(format: "%.1fx", snap.multiple)))
+        }
+        if let p = snap.plan {
+            middle.append(MenuRows.text("This month \(money(p.used)) on a \(money(p.paid)) plan, "
+                                        + String(format: "%.1fx", p.multiple)))
         }
         // A warning row only when a note needs attention, with every note
         // under it; the dashboard's footer carries them all as well. Every
@@ -990,6 +1086,15 @@ final class Controller: NSObject, NSApplicationDelegate {
         displayCurrency = code
         UserDefaults.standard.set(code, forKey: "currency")
         render()
+    }
+
+    // From the Preferences window: the amount with its currency, or "".
+    func choosePlan(_ price: String) {
+        planPrice = price
+        UserDefaults.standard.set(price, forKey: "plan")
+        snap.plan = nil
+        render()
+        refresh()
     }
 
     @objc func openPreferences() {

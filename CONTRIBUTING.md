@@ -16,7 +16,7 @@ Never attach a real transcript, ledger or dashboard to an issue: they show your 
 python3 tests/test_tokenmeter.py
 ```
 
-Standard library only, no network, about three seconds. It must pass.
+Standard library only, no network, about four seconds. It must pass.
 
 - **A bug fix starts with a test that fails without it.** The test's docstring names the bug, so a later failure says what broke.
 - **Arithmetic lives in `tokenmeter.py` and nowhere else.** A reader never prices, a price table never adds up, and the faces only display.

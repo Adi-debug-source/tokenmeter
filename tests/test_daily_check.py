@@ -91,12 +91,21 @@ class Pages(Base):
         with open(tm.PRICE_CACHE) as f:
             return json.load(f)[tm.DAILY_CHECK_KEY][provider]
 
-    def note(self, provider="alpha"):
+    def note(self, provider="alpha", used=("alpha-big",)):
         tm._PRICE_STATE["loaded"] = False
         name = tm.TABLES[provider].NAME
-        found = [n for n in tm.report_notes({"provider": {provider: {}}}, []) if name in n[1]]
+        groups = {"provider": {provider: {}}, "provider_model": {(provider, model): {} for model in used}}
+        found = [n for n in tm.report_notes(groups, []) if name in n[1]]
         self.assertEqual(len(found), 1, found)
         return found[0]
+
+    def save_state(self, **state):
+        full = {"tried": "", "matched": "", "differs": [], "unlisted": [], "differs_since": "",
+                "error": "", "failures": 0, "failing_since": ""}
+        full.update(state)
+        with open(tm.PRICE_CACHE, "w") as f:
+            json.dump({"fetched": {}, "misses": {}, tm.DAILY_CHECK_KEY: {"alpha": full}}, f)
+        tm._PRICE_STATE["loaded"] = False
 
 
 class TestCheckPricesOutput(Pages):
@@ -134,9 +143,12 @@ class TestCheckPricesOutput(Pages):
         return code, buf.getvalue()
 
     def test_a_current_model_missing_from_the_page_fails_the_check(self):
-        """A current model the page does not list was printed dim while the check exited 0, said
-        "Everything matches" and recorded the day as matched, so a table the reader could no longer
-        see passed quietly."""
+        """A current model the page does not list was printed dim while the
+        check exited 0, said "Everything matches" and recorded the day as
+        matched, so a table the reader could no longer see passed quietly.
+        It now exits 1 and the day is recorded as differing for that model,
+        which the note warns whoever used it about; the retired alpha-old, also missing,
+        still passes (test_a_clean_check_exits_0_with_its_closing_line)."""
         for key in ("beta", "gamma", "delta", "omega"):
             del tm.TABLES[key]
         tm.TABLES["alpha"].PRICES["alpha-small"] = [row(1, 2)]
@@ -146,7 +158,7 @@ class TestCheckPricesOutput(Pages):
         self.assertNotIn("Everything matches", out)
         state = self.state()
         self.assertEqual((state["matched"], state["differs"]), ("", ["alpha-small"]))
-        level, text = self.note()
+        level, text = self.note(used=("alpha-small",))
         self.assertEqual(level, "warn")
         self.assertIn("alpha-small", text)
 
@@ -280,6 +292,17 @@ class TestTheNote(Pages):
             json.dump(data, f)
         tm._PRICE_STATE["loaded"] = False
         self.check(text)
+
+    def test_an_unreadable_page_warns_whatever_it_listed_before(self):
+        """The differences of the last good read are kept through failures.
+        With one in a model nobody here used, the note stopped at that, as
+        information, and never said the page had since been unreadable."""
+        since = TODAY - dt.timedelta(days=20)
+        self.save_state(tried=TODAY.isoformat(), unlisted=["alpha-new"], differs_since=since.isoformat(),
+                        failures=20, failing_since=since.isoformat(), error="OSError: timed out")
+        self.assertEqual(self.note(), ("warn", f"{self.base()}; since {pretty(since)} the live page lists "
+                                               "alpha-new, which the table lacks; live page could not be read "
+                                               f"since {pretty(since)}; run --check-prices"))
 
 
 if __name__ == "__main__":

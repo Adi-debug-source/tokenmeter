@@ -38,6 +38,13 @@ available on 10, 18 and 12 November 2026 by Google's changelog
 Standard and Priority tables. The ten text models already here read as
 before in every tier, and --check-prices matched all thirteen.
 
+On 19 December 2026 SOURCE_MD was read again in full (123,600 bytes), every
+tier of every text model. The page had changed from Markdoc to HTML tables,
+so the reader had found no rates since 16 December. One model was new, Gemini
+Helium (generally available 18 December 2026, the changelog), and three had
+left: 4 Argon, 2.5 Pro and 2.5 Flash (see RETIRED). Carbon's launch price had
+ended on 30 November as published. Every other figure read as before.
+
 **Published, not measured.** Nobody has yet compared these with a real Gemini
 bill or a harness's own cost report. Please do, and open an issue either way.
 
@@ -47,9 +54,9 @@ Rules taken from the page and modelled here:
     counts thoughts separately from the answer, so an adapter or import must
     add them into output.
   - Cached input is 0.1x input on every current text model that offers
-    caching, except the four Gemini 4 models (Carbon, Argon, Neon and
-    Hydrogen), at 0.05x (implicit caching only), on Standard and Priority
-    alike. The retired models carry their own multiples, as their pages
+    caching, except Gemini Helium and the four Gemini 4 models (Carbon,
+    Argon, Neon and Hydrogen), at 0.05x (implicit caching only), on Standard
+    and Priority alike. The retired models carry their own multiples, as their pages
     printed them.
   - Long context: Gemini 3.1 Pro Preview and 2.5 Pro, and the retired 3 Pro
     Preview and 2.5 Pro Previews, charge 2x input and cache rates and 1.5x
@@ -64,6 +71,13 @@ Rules taken from the page and modelled here:
     entries, so each call is priced at the rate in force that day. Gemini 4
     Neon and 4 Hydrogen print one price, with no date and no long-context
     tier.
+  - Cache writes cost nothing beyond input until 12 January 2027, when
+    "cache writes on all Gemini 4 models cost 1.25x your service tier's base
+    input rate" (the pricing page). Each Gemini 4 model has a row from that
+    day with write_mult 1.25. Helium is not named a Gemini 4 model, so it has
+    none. The Gemini CLI reader records no cache writes, so from that day a
+    Gemini CLI call that wrote to the cache is understated; a reader that
+    does pass them on (OpenCode's, an import) prices them.
   - The Priority tier is `fast`: the engine's rate for a call a reader records
     as fast or priority, which is how the Codex reader already maps a
     "priority" service tier. The existing rows had no fast price; filling it
@@ -144,17 +158,13 @@ current models that only the Internet Archive shows (2.5 Pro, 2.5 Flash and
 are not in the table: Google gives no date for them, and an archive copy is
 used here only for a retired model.
 
-Not yet in the table: the changelog of 2 November 2026, the deprecations
-page and a notice in each section of the pricing page say that from 1
-December 2026 every request to gemini-2.5-pro routes to gemini-3.8-flash
-"and be billed at Gemini 3.8 Flash rates", and every request to
-gemini-2.5-flash to gemini-3.5-flash-lite at its rates. The two Flash rows
-are the same in every figure a row holds, so 2.5 Flash's price does not
-move. For 2.5 Pro it is a dated price change, but
-the page prints it only as that notice, beside 2.5 Pro's own unchanged
-tables. The reader checks a row's newest entry against those tables, so a
-dated entry here would show as a difference until the reader also takes the
-routed rate from the notice; that change was not made with this reading.
+Routed at a stated rate: the changelog of 1 December 2026 says requests to
+gemini-2.5-pro now route to gemini-3.8-flash "at Gemini 3.8 Flash rates", and
+those to gemini-2.5-flash to gemini-3.5-flash-lite at its rates; that of 15
+December says requests to gemini-4-argon route to gemini-4-carbon "at Gemini
+Carbon rates". 2.5 Pro has 3.8 Flash's two prices as dated rows from 1
+December 2026. The other two pairs are the same in every figure a row holds,
+so nothing moves for them.
 """
 
 import datetime as dt
@@ -165,7 +175,7 @@ NAME = "Google"
 SOURCE = "https://aistudio.google.com/docs/pricing"
 # The same page's Markdoc source, which the page itself carries verbatim.
 SOURCE_MD = "https://aistudio.google.com/docs/pricing.md"
-VERIFIED_ON = "2026-11-19"
+VERIFIED_ON = "2026-12-19"
 MEASURED = False
 
 # Gemini has no per-token cache write fee; creating a cache bills as input.
@@ -185,27 +195,38 @@ _LONG = {"over": LONG_OVER, "in": 2.0, "out": 1.5}
 _LONG_128K = {"over": 128_000, "in": 2.0, "out": 2.0}
 
 
-def _row(inp, out, cached_mult=0.1, fast=None, long=None, since=""):
+def _row(inp, out, cached_mult=0.1, fast=None, long=None, since="", write_mult=None):
     row = {"from": since, "in": inp, "out": out, "cache_read_mult": cached_mult, "fast": fast}
+    if write_mult:
+        row["write_mult"] = write_mult
     if long:
         row["long"] = long
     return row
 
 
+# Paid cache writes on the Gemini 4 models; see the docstring.
+_PAID_WRITES = {"since": "2027-01-12", "write_mult": 1.25}
+
 PRICES = {
+    # Added 19 December 2026, GA on 18 December 2026: one price.
+    "gemini-helium":          [_row(1.50, 7.50, 0.05, fast=(2.70, 13.50))],
     # Added 19 November 2026, GA on 10 November 2026: launch prices through
     # 30 November 2026, then double from 1 December, as Argon's.
     "gemini-4-carbon":        [_row(2.00, 10.00, 0.05, fast=(3.60, 18.00)),
-                               _row(4.00, 20.00, 0.05, fast=(7.20, 36.00), since="2026-12-01")],
+                               _row(4.00, 20.00, 0.05, fast=(7.20, 36.00), since="2026-12-01"),
+                               _row(4.00, 20.00, 0.05, fast=(7.20, 36.00), **_PAID_WRITES)],
     # Added 16 October 2026: the flagship reasoning model, GA on 13 October
     # 2026. Launch prices through 30 November 2026, then double from 1
     # December; cached input is 0.05x, where every other model's is 0.1x.
     # No long-context tier: the page gives one price whatever the prompt.
     "gemini-4-argon":         [_row(2.00, 10.00, 0.05, fast=(3.60, 18.00)),
-                               _row(4.00, 20.00, 0.05, fast=(7.20, 36.00), since="2026-12-01")],
+                               _row(4.00, 20.00, 0.05, fast=(7.20, 36.00), since="2026-12-01"),
+                               _row(4.00, 20.00, 0.05, fast=(7.20, 36.00), **_PAID_WRITES)],
     # Added 19 November 2026, GA on 18 and 12 November 2026: one price each.
-    "gemini-4-neon":          [_row(3.00, 15.00, 0.05, fast=(5.40, 27.00))],
-    "gemini-4-hydrogen":      [_row(1.50, 7.50, 0.05, fast=(2.70, 13.50))],
+    "gemini-4-neon":          [_row(3.00, 15.00, 0.05, fast=(5.40, 27.00)),
+                               _row(3.00, 15.00, 0.05, fast=(5.40, 27.00), **_PAID_WRITES)],
+    "gemini-4-hydrogen":      [_row(1.50, 7.50, 0.05, fast=(2.70, 13.50)),
+                               _row(1.50, 7.50, 0.05, fast=(2.70, 13.50), **_PAID_WRITES)],
     # Launch prices through 31 December 2026, then the published list price.
     "gemini-3.8-flash":       [_row(0.75, 3.75, fast=(1.35, 6.75)),
                                _row(1.50, 7.50, fast=(2.70, 13.50), since="2027-01-01")],
@@ -218,7 +239,10 @@ PRICES = {
     "gemini-3.1-flash-lite":  [_row(0.25, 1.50, fast=(0.45, 2.70))],
     "gemini-3.1-pro-preview": [_row(2.00, 12.00, fast=(3.60, 21.60), long=_LONG)],
     "gemini-3-flash-preview": [_row(0.50, 3.00, fast=(0.90, 5.40))],
-    "gemini-2.5-pro":         [_row(1.25, 10.00, fast=(2.25, 18.00), long=_LONG)],
+    # Billed at 3.8 Flash's rates from 1 December 2026; see the docstring.
+    "gemini-2.5-pro":         [_row(1.25, 10.00, fast=(2.25, 18.00), long=_LONG),
+                               _row(0.75, 3.75, fast=(1.35, 6.75), since="2026-12-01"),
+                               _row(1.50, 7.50, fast=(2.70, 13.50), since="2027-01-01")],
     "gemini-2.5-flash":       [_row(0.30, 2.50, fast=(0.54, 4.50))],
     "gemini-2.5-flash-lite":  [_row(0.10, 0.40, fast=(0.18, 0.72))],
     # No caching row on the page, so no cache discount; one table, no Priority.
@@ -259,6 +283,12 @@ PRICES = {
 # https://web.archive.org/web/<timestamp>/https://ai.google.dev/gemini-api/docs/pricing,
 # the last copy before the retirement that prints the model's table.
 RETIRED = {
+    # Off the pricing page by 19 December 2026. Each date is the day the
+    # changelog gives for its requests being routed to another model, whose
+    # rates its rows hold from then (see the docstring).
+    "gemini-4-argon": "2026-12-15",
+    "gemini-2.5-pro": "2026-12-01",
+    "gemini-2.5-flash": "2026-12-01",
     # Shut down 28 July 2026 per the deprecations page; the pricing page
     # dropped it on 6 October 2026, so its price was read off the live page.
     "gemini-2.5-computer-use-preview-10-2025": "2026-07-28",
@@ -328,25 +358,22 @@ ALIASES = {
 FALLBACK_MODEL = "gemini-3.1-pro-preview"
 
 # A text model's id on the page, for page_rates(): see the note there.
-TEXT_MODEL = re.compile(r"gemini-[\d.]+-(?!(?:live|transcribe|tts|image|audio|embedding|robotics)\b)"
-                        r"[a-z]+(?:-lite)?(?:-preview)?")
+TEXT_MODEL = re.compile(r"gemini-(?:[\d.]+-)?(?!(?:live|transcribe|tts|image|audio|embedding|robotics|decision)\b)"
+                        r"[a-z]+(?:-lite)?(?:-[\d.]+)?(?:-preview)?")
 
 
 # ---- reading the published page, for --check-prices and the startup lookup
 
 
-# Markdoc's own tags ({% sup %}, {% /tab %}, ...) and a markdown link's target.
-_TAG = re.compile(r"\{%.*?%\}")
+# A markdown link's target, a tier's label alone on its line, and a cell's tags.
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-# A Markdoc table, a tier's tab, a row's rule and a cell's bullet.
-_TABLE = re.compile(r"\{% table %\}(.*?)\{% /table %\}", re.S)
-_RULE = re.compile(r"^[ \t]*---[ \t]*$", re.M)
-_BULLET = re.compile(r"^[ \t]*\* ", re.M)
+_TIER = re.compile(r"^(Standard|Batch|Flex|Priority|Contributor)[ \t]*$", re.M)
+_CELL = re.compile(r"</?t[hd]>")
 
 
 def _plain(text: str) -> str:
-    """Markdoc text with its tags, link targets and code ticks taken out."""
-    return _LINK.sub(r"\1", _TAG.sub("", text)).replace("`", "")
+    """Markdown text with its link targets and code ticks taken out."""
+    return _LINK.sub(r"\1", text).replace("`", "")
 
 
 def _paid_cell(cell: str) -> dict:
@@ -379,29 +406,35 @@ def _paid_cell(cell: str) -> dict:
 
 
 def _cells(table: str) -> dict:
-    """A Markdoc table's rows as {row label: _paid_cell() of the Paid Tier}.
+    """An HTML table's rows as {row label: _paid_cell() of the Paid Tier}.
 
-    Rows are separated by a "---" line, and each row is three bullets
-    (label, Free Tier, Paid Tier); a cell's further lines carry no bullet.
-    A row of any other shape is not a price row and is skipped."""
+    A price row has three cells (label, Free Tier, Paid Tier). A row of any
+    other shape is skipped. Split on the cells' own tags, because a cell's
+    words hold a bare "<" ("prompts <= 200k tokens")."""
     cells = {}
-    for row in _RULE.split(table):
-        parts = _BULLET.split(row)[1:]
+    for row in table.split("<tr>"):
+        parts = _CELL.split(row)[1::2]
         if len(parts) == 3:
             label = " ".join(_plain(parts[0]).split()).lower()
             cells[label] = _paid_cell(parts[2])
     return cells
 
 
+def _first_table(text: str) -> dict:
+    """The first table in text, as _cells() gives it, or {}."""
+    start = text.find("<table>")
+    end = text.find("</table>", start)
+    return _cells(text[start:end]) if 0 <= start < end else {}
+
+
 def _tier(section: str, name: str) -> dict:
     """A model's table for one tier, as _cells() gives it, or {}.
 
-    The tier's table is the one inside its own {% tab %}, which ends at
-    {% /tab %}, so a model with no table of that tier gives nothing rather
-    than the next tier's figures."""
-    tab = re.search(r'\{%% tab title="%s" %%\}(.*?)\{%% /tab %%\}' % re.escape(name), section, re.S)
-    table = _TABLE.search(tab.group(1)) if tab else None
-    return _cells(table.group(1)) if table else {}
+    The tier's table is the one between its own label and the next, so a
+    model with no table of that tier gives nothing rather than the next
+    tier's figures."""
+    parts = _TIER.split(section)
+    return _first_table(parts[parts.index(name, 1) + 1]) if name in parts[1::2] else {}
 
 
 def _in_out(cells: dict) -> tuple:
@@ -418,16 +451,16 @@ def page_rates(fetch, tables, want=None):
     Used by --check-prices, which reports differences and never edits this
     file, and by the startup lookup for a model this table lacks. Since the
     page moved to aistudio.google.com (by 2 November 2026) it is rendered in
-    the browser from Markdoc source, which the HTML carries verbatim in a
-    <pre> block and which Google also serves alone at SOURCE_MD; that plain
-    copy is what is read. It has one "## " heading per model, its ids in an
+    the browser, so its markdown copy at SOURCE_MD is what is read. It has
+    one "## " heading per model, its ids in an
     italic list of links in backticks under the heading (a section can name
     two ids, as 3.1 Pro Preview's does; an id in any other place, such as a
-    deprecation notice, is not the section's), then one
-    {% tab title=... %} per tier, each with a
-    {% table %} of three-cell rows (label, Free Tier, Paid Tier). The page
-    names models by id, so PAGE_NAMES is not needed; the tables are Markdoc,
-    not markdown, so `tables` is unused; every id is returned, so `want`
+    deprecation notice, is not the section's), then one label per tier,
+    alone on its line, each over an HTML
+    table of three-cell rows (label, Free Tier, Paid Tier). Until 16
+    December 2026 the same tables were Markdoc. The page
+    names models by id, so PAGE_NAMES is not needed; the tables are not
+    markdown, so `tables` is unused; every id is returned, so `want`
     needs no filtering.
 
     From the Standard table, or a model's only table: `in`, `out`, `cached`
@@ -450,15 +483,14 @@ def page_rates(fetch, tables, want=None):
         # heading. A notice below it can name another model, such as the one
         # a deprecated model routes to, which must not take this section's
         # figures.
-        head = re.split(r"\{% (?:tabs|table) %\}", block, maxsplit=1)[0]
+        head = block.split("<table>", 1)[0]
         own = re.search(r"^[ \t]*\*(\[`.*?)\*[ \t]*$", head, re.M | re.S)
         ids = re.findall(r"`(gemini-[a-z0-9.\-]+)`", own.group(1)) if own else []
         seen += ids
         # The Standard table, or a model's only table when it has just one.
         std = _tier(block, "Standard")
         if not std:
-            only = _TABLE.search(block)
-            std = _cells(only.group(1)) if only else {}
+            std = _first_table(block)
         if not ids or not std:
             continue
         inp, out = _in_out(std)

@@ -41,6 +41,17 @@ gpt-5.5-cyber-preview, gpt-6-rosalind took a dated row for its cut, and
 the ten models still printed on 27 October 2026 though shut down on 23
 October had left it.
 
+On 19 December 2026 the markdown page was fetched again (HTTP 200, 28,205
+bytes) and read in full. gpt-6.3-astra (released 11 December 2026, the
+changelog) and the seven Healthcare model configurations (24 November and 11
+December 2026, the changelog) were added from it, gpt-5.6-sol's promotional
+price had ended, and the six models shut down on 11 December 2026 had left
+it. Every other figure read as it stands here.
+
+On 22 December 2026 it was fetched again (28,807 bytes). gpt-6.2-cyber (21
+December 2026, the changelog) and gpt-6.3-astra-law (no changelog entry) were
+new and are added; no other figure on the page had changed.
+
 **Published, not measured.** Nobody has yet checked these figures against a
 real OpenAI bill or against a harness's own cost report, the way the Anthropic
 table was checked against Claude Code. The rates are the published ones; what
@@ -72,8 +83,8 @@ Rules the page states, modelled here:
   - Long context: a prompt of more than 272K input tokens is priced at 2x
     input and cache rates and 1.5x output for the whole request (the
     gpt-6-astra, gpt-5.6-sol, gpt-6.2-astra and gpt-6.2-sol model pages say
-    "for the full request"). The page never says whether K is 1,000 or
-    1,024; 272,000 is used. The Specialized models table prints the higher
+    "for the full request"). The page of 19 December 2026 writes the line
+    out: "Above 272,000 input tokens". The Specialized models table prints the higher
     tier as a "(long context)" row under the model's "(short context)" one.
   - Fast mode, called Priority processing until 30 July 2026, has its own
     published rates, used when a call is recorded as fast. They are a typed
@@ -126,11 +137,6 @@ Rules deliberately not modelled, and what is charged instead:
     Standard for the 2-hour completion window and 40% below Standard for
     the 8-hour completion window" for eligible background requests. A log
     does not say a call used one, so Standard is charged.
-  - A cache write on a gpt-6-cyber request over 272K: its long row prints
-    "-" in both write columns, and its model page prices only
-    "Short-context cache writes". The row's long rule doubles the write as
-    it does on every other long-context row; no OpenAI log reader records
-    cache writes, so this moves no logged figure.
   - A fast call of more than 272K input tokens on gpt-5.5 or gpt-5.4: the
     Fast table prints "-" in every long column for these two, and the gpt-5.5
     model page gives the long rate "for standard, batch, and flex". The row's
@@ -138,10 +144,17 @@ Rules deliberately not modelled, and what is charged instead:
     such a call is charged 2x fast input and 1.5x fast output.
   - Thinking: the page prints no thinking or non-thinking split; output
     prices include reasoning tokens. Nothing to apply.
-  - gpt-5.6-sol's promotional pricing was "available at least through
-    November 21, 2026"; on 19 November 2026 the page says it "is available
-    until November 30, 2026", still with no regular price printed. It is
-    priced as the page charges now; when it ends, a new dated row.
+  - gpt-5.6-sol's promotional pricing was "available until November 30,
+    2026" on the page of 19 November 2026. The page of 19 December 2026
+    prints the price from before the promotion again, $5 and $30, so a row
+    dated 1 December 2026 carries it.
+  - The Healthcare model configurations are at promotional prices "available
+    at least through December 31, 2026", with no regular price printed. Each
+    is at the page's current price; when it ends, a new dated row.
+    gpt-6.3-astra-law's runs "through March 31, 2027"; from 1 April it
+    needs a new dated row as well.
+    gpt-6-astra-healthcare and gpt-6.1-sol-healthcare print "-" for cache
+    writes, so a write is ordinary input.
   - gpt-6-astra-law's, gpt-6.2-astra-law's and gpt-6-rosalind's likewise:
     "GPT-6 Astra for Law, GPT-6.2 Astra for Law, and GPT-6 Rosalind
     promotional pricing is available at least through December 31, 2026",
@@ -158,7 +171,7 @@ Rules deliberately not modelled, and what is charged instead:
     not say which endpoint served a call), and container, file-search and
     other tool fees.
 
-Access: gpt-6-cyber, gpt-5.6-cyber and gpt-5.5-cyber-preview need Daybreak
+Access: gpt-6.2-cyber, gpt-6-cyber, gpt-5.6-cyber and gpt-5.5-cyber-preview need Daybreak
 approval, and the Rosalind models, gpt-6-rosalind included, the
 trusted-access programme; chat-latest points to the latest ChatGPT Instant
 model, so the model behind it changes.
@@ -232,7 +245,7 @@ NAME = "OpenAI"
 SOURCE = "https://developers.openai.com/api/docs/pricing"
 SOURCE_MD = "https://developers.openai.com/api/docs/pricing.md"
 MODEL_PAGE_MD = "https://developers.openai.com/api/docs/models/{model}.md"
-VERIFIED_ON = "2026-11-19"
+VERIFIED_ON = "2026-12-22"
 MEASURED = False
 
 # Table defaults: no write charge. Rows that bill writes override them.
@@ -267,6 +280,8 @@ def _row(inp, out, cached_mult, fast=None, write_mult=1.0, long=None,
 _12H = {"write_1h_mult": 2.5, "frm": "2026-10-20"}
 
 PRICES = {
+    # Added 19 December 2026; released 11 December 2026 (the changelog).
+    "gpt-6.3-astra":      [_row( 8.00, 40.00, 0.05, (16.00,  80.00), 1.25, _LONG, 2.5)],
     # Added 19 November 2026; released 17 November 2026 (the changelog), so
     # each has one row carrying the 12-hour write. Cached input is 5% of
     # input, as on gpt-6.1-sol.
@@ -287,13 +302,13 @@ PRICES = {
     "gpt-6-luna":         [_row( 0.10,  0.50, 0.1, ( 0.20,   1.00), 1.25, _LONG),
                            _row( 0.10,  0.50, 0.1, ( 0.20,   1.00), 1.25, _LONG, **_12H)],
     # GPT-5.6. The undated rows hold the pre-cut figures (see the docstring),
-    # from the markdown page as captured on 29 July and 12 August 2026. Sol
-    # is on promotional pricing, "available until November 30, 2026" on the
-    # page of 19 November 2026. When that ends, add a dated entry; do not
-    # edit this one.
+    # from the markdown page as captured on 29 July and 12 August 2026. Sol's
+    # promotional price ran from 21 August to 30 November 2026.
     "gpt-5.6-sol":        [_row( 5.00, 30.00, 0.1, (10.00,  60.00), 1.25, _LONG),
                            _row( 4.00, 20.00, 0.1, ( 8.00,  40.00), 1.25, _LONG, frm="2026-08-21"),
-                           _row( 4.00, 20.00, 0.1, ( 8.00,  40.00), 1.25, _LONG, **_12H)],
+                           _row( 4.00, 20.00, 0.1, ( 8.00,  40.00), 1.25, _LONG, **_12H),
+                           _row( 5.00, 30.00, 0.1, (10.00,  60.00), 1.25, _LONG, 2.5,
+                                frm="2026-12-01")],
     "gpt-5.6-terra":      [_row( 2.50, 15.00, 0.1, ( 5.00,  30.00), 1.25, _LONG),
                            _row( 2.00, 12.00, 0.1, ( 4.00,  24.00), 1.25, _LONG, frm="2026-07-30"),
                            _row( 2.00, 12.00, 0.1, ( 4.00,  24.00), 1.25, _LONG, **_12H)],
@@ -341,6 +356,8 @@ PRICES = {
     "o3-mini":            [_row( 1.10,  4.40, 0.5)],
     "o1":                 [_row(15.00, 60.00, 0.5)],
     "o1-pro":             [_row(150.00, 600.00, 1.0)],
+    # Added 22 December 2026. No fast row. Its cached input is 5% of input.
+    "gpt-6.2-cyber":      [_row(40.00, 200.00, 0.05, None, 1.25, _LONG, 2.5)],
     # Added 19 November 2026; released 5 November 2026 (the changelog), so
     # its one row carries the 12-hour write. No fast row.
     "gpt-6-cyber":        [_row(20.00, 100.00, 0.1, None, 1.25, _LONG, 2.5)],
@@ -359,6 +376,8 @@ PRICES = {
     # docstring).
     "gpt-6-rosalind":     [_row(15.00, 75.00, 0.1, None, 1.25, _LONG, 2.5),
                            _row(10.00, 50.00, 0.1, None, 1.25, _LONG, 2.5, frm="2026-11-19")],
+    # Added 22 December 2026. Promotional (see the docstring).
+    "gpt-6.3-astra-law":  [_row( 8.00, 40.00, 0.05, None, 1.25, _LONG, 2.5)],
     # Added 19 November 2026. Promotional, like gpt-6-astra-law below.
     "gpt-6.2-astra-law":  [_row( 8.00, 40.00, 0.05, None, 1.25, _LONG, 2.5)],
     # Added 2 November 2026, read off the page that day. Promotional: "GPT-6
@@ -369,6 +388,15 @@ PRICES = {
     # long-context row too (see the docstring).
     "gpt-6-astra-law":    [_row(10.00, 50.00, 0.1, None, 1.0),
                            _row(10.00, 50.00, 0.1, None, 1.0, _LONG, frm="2026-11-19")],
+    # Healthcare model configurations, added 19 December 2026 at promotional
+    # prices (see the docstring).
+    "gpt-6.3-astra-healthcare": [_row( 8.00, 40.00, 0.05, (16.00,  80.00), 1.25, _LONG, 2.5)],
+    "gpt-6.2-astra-healthcare": [_row( 8.00, 40.00, 0.05, (16.00,  80.00), 1.25, _LONG, 2.5)],
+    "gpt-6.2-sol-healthcare":   [_row( 2.00, 10.00, 0.05, ( 4.00,  20.00), 1.25, _LONG, 2.5)],
+    "gpt-6-astra-healthcare":   [_row(10.00, 50.00, 0.1, (20.00, 100.00), long=_LONG)],
+    "gpt-6.1-sol-healthcare":   [_row( 2.00, 10.00, 0.05, ( 4.00,  20.00), long=_LONG)],
+    "gpt-6.1-terra-healthcare": [_row( 1.00,  5.00, 0.05, ( 2.00,  10.00), 1.25, _LONG, 2.5)],
+    "gpt-6-luna-healthcare":    [_row( 0.10,  0.50, 0.1, ( 0.20,   1.00), 1.25, _LONG, 2.5)],
     # "Cache-write pricing does not apply to this model."
     "gpt-rosalind-research":  [_row(5.00, 25.00, 0.1)],
     "gpt-rosalind-discovery": [_row(5.00, 25.00, 0.1)],
@@ -413,6 +441,14 @@ PRICES = {
 # row.
 _C20260730 = "https://web.archive.org/web/20260730195107/https://developers.openai.com/api/docs/pricing"
 RETIRED = {
+    # notice of 11 June 2026, "gpt-5 and o3 model deprecations", read 19
+    # December 2026; price from the page of 19 November 2026.
+    "gpt-5":                  "2026-12-11",
+    "gpt-5-mini":             "2026-12-11",
+    "gpt-5-nano":             "2026-12-11",
+    "gpt-5-pro":              "2026-12-11",
+    "o3":                     "2026-12-11",
+    "o3-pro":                 "2026-12-11",
     # notice "2026-04-22: Legacy GPT model snapshots", shut down 23 October
     # 2026; price from the page of 27 October 2026.
     "gpt-4.1-nano":           "2026-10-23",
@@ -522,7 +558,7 @@ _LONG_FIELD = {"in": "long_in", "out": "long_out", "cached": "long_cached",
 _FAST_FIELD = {"in": "fast_in", "out": "fast_out", "cached": "fast_cached",
                "long_in": "fast_long_in", "long_out": "fast_long_out",
                "long_cached": "fast_long_cached"}
-_FOOTNOTE = re.compile(r">\s*(\d+)K input tokens")
+_FOOTNOTE = re.compile(r"Above ([\d,]+) input tokens")
 # The page's tab labels, each printed alone on its line above a heading.
 _TAB = re.compile(r"Standard|Batch|Flex|Fast|Ultrafast")
 
@@ -623,7 +659,7 @@ def page_rates(fetch, tables, want=None):
     listed it on 2 November 2026) is not new. A model the page gives two
     different figures for one field fails the read. The long-context
     threshold is read from
-    the page's footnote (">272K input tokens"), else LONG_OVER.
+    the page's note ("Above 272,000 input tokens"), else LONG_OVER.
 
     With want=None (--check-prices, which reports differences and never
     edits this file) only the main page is fetched: every current model is
@@ -662,7 +698,7 @@ def page_rates(fetch, tables, want=None):
         if mid in rates:
             rates[mid].update(figures)
     m = _FOOTNOTE.search(text)
-    over = int(m.group(1)) * 1000 if m else LONG_OVER
+    over = int(m.group(1).replace(",", "")) if m else LONG_OVER
     for r in rates.values():
         if r.get("long_in") is not None:
             r["long_over"] = over

@@ -8,7 +8,9 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
+import types
 import unittest
 
 from helpers import Base, record, slurp, tm
@@ -76,15 +78,86 @@ class TestSessionTotals(Base):
 
 
 class TestStatusLine(Base):
-    def run_statusline(self, payload, counted=False, day_cache=None, **env):
-        """statusline.py as Claude Code runs it, sealed: a copy in the temp
-        folder (so its day cache lands there), the engine from this checkout,
-        a temp home, ledger, price cache and scan cache, and no network. day_cache, when
-        given, is written as a fresh .today_cost.json first."""
+    def run_statusline(self, payload, **options):
+        """One status line, run to its end."""
+        return TestStatusLine.run_all(self, [(payload, options)])[0]
+
+    def test_it_makes_no_network_request(self):
+        """It runs on every prompt, and fetched exchange rates (as many times as it asked for them)
+        whenever none were saved, so a slow network held up the prompt."""
+        path = self.write("sess.jsonl", record("msg_1", out=1000),
+                          record("msg_2", model="claude-opus-9", out=1000))
+        done = self.run_statusline({"model": {"display_name": "Opus"}, "transcript_path": path},
+                                   counted=True, TOKENMETER_OFFLINE="", TOKENMETER_CURRENCY="GBP")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("requests: 0", done.stderr)
+        out = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout)
+        self.assertEqual(len(out.splitlines()), 2, out)
+        self.assertIn("£", out)
+
+    def test_yesterdays_total_is_not_shown_as_todays(self):
+        """.today_cost.json held no day and was trusted for 90 seconds on its
+        age alone, so just after midnight yesterday's total read as today's."""
+        now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        path = self.write("sess.jsonl", record("msg_1", ts=now, out=1000))
+        worked_out = tm.money(tm.session_totals(path)[0])
+        today = dt.date.today().isoformat()
+        yesterday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+        payload = {"model": {"display_name": "Opus"}, "transcript_path": path}
+        cases = (({"day": yesterday, "total": 999.0}, worked_out),
+                 ({"total": 999.0}, worked_out),  # written before the day was kept
+                 ({"day": today, "total": 999.0}, tm.money(999.0)))
+        for (cache, want), done in zip(cases, self.run_all([(payload, {"day_cache": c}) for c, _ in cases])):
+            with self.subTest(cache=cache):
+                self.assertEqual(done.returncode, 0, done.stderr)
+                out = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout)
+                self.assertIn(f"{want} today", out)
+                saved = json.loads(slurp(os.path.join(done.here, ".today_cost.json")))
+                self.assertEqual(saved["day"], today)
+
+    def test_its_day_cache_is_the_owners_alone(self):
+        """.today_cost.json, today's spend, was written with the umask, 0644
+        on a Mac, so any other account could read it. It is its owner's alone
+        now, and one an older version left readable is tightened when it is
+        next written."""
+        import stat
+        path = self.write("sess.jsonl", record("msg_1", out=1000))
+        yesterday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+        self.addCleanup(os.umask, os.umask(0o022))
+        payload = {"model": {"display_name": "Opus"}, "transcript_path": path}
+        caches = (None, {"day": yesterday, "total": 1.0})
+        for cache, done in zip(caches, self.run_all([(payload, {"day_cache": c}) for c in caches])):
+            with self.subTest(cache=cache):
+                self.assertEqual(done.returncode, 0, done.stderr)
+                saved = os.path.join(done.here, ".today_cost.json")
+                self.assertEqual(json.loads(slurp(saved))["day"], dt.date.today().isoformat())
+                self.assertEqual(stat.S_IMODE(os.stat(saved).st_mode), 0o600)
+
+    def run_all(self, runs):
+        """Several status lines started together, each a (payload, options of
+        start()), and what each printed, in order. Starting a process is most
+        of a case's time, and one at a time these were a third of the suite."""
+        started = [TestStatusLine.start(self, payload, **options) for payload, options in runs]
+        done = []
+        try:
+            for process, here in started:
+                out, err = process.communicate(timeout=60)
+                done.append(types.SimpleNamespace(returncode=process.returncode, stdout=out, stderr=err, here=here))
+        finally:
+            for process, _ in started[len(done):]:  # one timed out: none outlives the test
+                process.kill()
+                process.communicate()
+        return done
+
+    def start(self, payload, counted=False, day_cache=None, **env):
+        """statusline.py as Claude Code runs it, sealed: a copy in a folder of
+        its own (so its day cache lands there), the engine from this checkout,
+        a temp home, ledger, price cache and scan cache, and no network.
+        day_cache, when given, is written as a fresh .today_cost.json first.
+        Returns the process and that folder."""
         import subprocess
         repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        here = os.path.join(self.tmp, "statusline")
-        os.makedirs(here)
+        here = tempfile.mkdtemp(prefix="statusline-", dir=self.tmp)
         shutil.copy(os.path.join(repo, "statusline.py"), here)
         if day_cache is not None:
             with open(os.path.join(here, ".today_cost.json"), "w") as f:
@@ -114,60 +187,12 @@ class TestStatusLine(Base):
                         "finally:\n"
                         "    sys.stderr.write('requests: %d\\n' % len(calls))\n")
             script.insert(0, os.path.join(here, "counted.py"))
-        return subprocess.run([sys.executable] + script,
-                              input=json.dumps(payload), capture_output=True, text=True,
-                              env=sealed, timeout=60)
-
-    def test_it_makes_no_network_request(self):
-        """It runs on every prompt, and fetched exchange rates (as many times as it asked for them)
-        whenever none were saved, so a slow network held up the prompt."""
-        path = self.write("sess.jsonl", record("msg_1", out=1000),
-                          record("msg_2", model="claude-opus-9", out=1000))
-        done = self.run_statusline({"model": {"display_name": "Opus"}, "transcript_path": path},
-                                   counted=True, TOKENMETER_OFFLINE="", TOKENMETER_CURRENCY="GBP")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("requests: 0", done.stderr)
-        out = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout)
-        self.assertEqual(len(out.splitlines()), 2, out)
-        self.assertIn("£", out)
-
-    def test_yesterdays_total_is_not_shown_as_todays(self):
-        """.today_cost.json held no day and was trusted for 90 seconds on its
-        age alone, so just after midnight yesterday's total read as today's."""
-        now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-        path = self.write("sess.jsonl", record("msg_1", ts=now, out=1000))
-        worked_out = tm.money(tm.session_totals(path)[0])
-        today = dt.date.today().isoformat()
-        yesterday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
-        for cache, want in (({"day": yesterday, "total": 999.0}, worked_out),
-                            ({"total": 999.0}, worked_out),  # written before the day was kept
-                            ({"day": today, "total": 999.0}, tm.money(999.0))):
-            with self.subTest(cache=cache):
-                shutil.rmtree(os.path.join(self.tmp, "statusline"), ignore_errors=True)
-                done = self.run_statusline({"model": {"display_name": "Opus"},
-                                            "transcript_path": path}, day_cache=cache)
-                self.assertEqual(done.returncode, 0, done.stderr)
-                out = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout)
-                self.assertIn(f"{want} today", out)
-                saved = json.loads(slurp(os.path.join(self.tmp, "statusline", ".today_cost.json")))
-                self.assertEqual(saved["day"], today)
-
-    def test_its_day_cache_is_the_owners_alone(self):
-        """.today_cost.json, today's spend, was written with the umask, 0644 on a Mac, so any other
-        account could read it."""
-        import stat
-        path = self.write("sess.jsonl", record("msg_1", out=1000))
-        yesterday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
-        self.addCleanup(os.umask, os.umask(0o022))
-        for cache in (None, {"day": yesterday, "total": 1.0}):
-            with self.subTest(cache=cache):
-                shutil.rmtree(os.path.join(self.tmp, "statusline"), ignore_errors=True)
-                done = self.run_statusline({"model": {"display_name": "Opus"},
-                                            "transcript_path": path}, day_cache=cache)
-                self.assertEqual(done.returncode, 0, done.stderr)
-                saved = os.path.join(self.tmp, "statusline", ".today_cost.json")
-                self.assertEqual(json.loads(slurp(saved))["day"], dt.date.today().isoformat())
-                self.assertEqual(stat.S_IMODE(os.stat(saved).st_mode), 0o600)
+        sent = os.path.join(here, "payload.json")
+        with open(sent, "w") as f:
+            json.dump(payload, f)
+        with open(sent) as f:
+            return subprocess.Popen([sys.executable] + script, stdin=f, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, env=sealed), here
 
 
 if __name__ == "__main__":
