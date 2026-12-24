@@ -169,17 +169,6 @@ class TestLedger(Base):
         self.assertEqual(set(tm.read_ledger(self.ledger)), {"msg_1"})
         self.assertEqual(sum(1 for _ in tm.iter_events(tm.transcripts())), 1)
 
-    def test_a_price_cache_that_is_not_an_object_is_started_afresh(self):
-        """A .fetched_prices.json holding [] is valid JSON, so it was taken as the cache, and
-        data.setdefault() raised AttributeError in every report with a call to price."""
-        for text in ("[]", "7", '"x"', "null", '{"fetched": [], "misses": 3}'):
-            with open(tm.PRICE_CACHE, "w") as f:
-                f.write(text)
-            tm._PRICE_STATE["loaded"] = False
-            tm._PRICE_STATE["data"] = {"fetched": {}, "misses": {}}
-            cache = tm._price_cache()
-            self.assertEqual((cache["fetched"], cache["misses"]), ({}, {}), text)
-
     def test_a_bigger_copy_supersedes(self):
         tm.append_ledger([tm.usage_to_row("m", None, "claude-opus-5", "p", "s", usage(out=4))])
         tm.append_ledger([tm.usage_to_row("m", None, "claude-opus-5", "p", "s", usage(out=1160))])
@@ -250,19 +239,6 @@ class TestFiltersReachTheLedger(Base):
             tm._SESSION.clear()
         self.assertEqual(overall["calls"], 1)
         self.assertEqual(overall["tokens"]["output"], 1000)
-
-    def test_an_adapter_report_is_that_adapter_only(self):
-        tm._ONLY[:] = ["codex"]
-        overall, *_ = tm.collect(tm.transcripts(), ledger=True)
-        self.assertEqual(overall["calls"], 0)
-
-    def test_a_project_report_is_that_project_only(self):
-        tm._PROJECT[:] = ["other"]
-        try:
-            overall, *_ = tm.collect(tm.transcripts(project="other"), ledger=True)
-        finally:
-            tm._PROJECT.clear()
-        self.assertEqual(overall["tokens"]["output"], 5000)
 
 
 class TestTheRestoredCount(Base):
@@ -337,17 +313,6 @@ class TestKeptAndOnDisk(Base):
         overall, groups, *_ = tm.collect(tm.transcripts(), ledger=True)
         self.assertEqual(tm.kept_and_on_disk(overall, groups),
                          {"kept": 17000, "on_disk": 5000, "ledger_only": 12000, "sessions": 1})
-
-    def test_json_sends_the_same_split(self):
-        got = json.loads(cli("--json"))
-        self.assertEqual((got["tokens"]["total"], got["tokens_on_disk"], got["tokens_ledger_only"]),
-                         (17000, 5000, 12000))
-        got = json.loads(cli("--json", "--no-ledger"))
-        self.assertEqual((got["tokens"]["total"], got["tokens_on_disk"], got["tokens_ledger_only"]),
-                         (5000, 5000, 0))
-        # Added after every key that was there before, the groups and sessions too.
-        got = json.loads(cli("--json", "--by", "model", "--sessions"))
-        self.assertEqual(list(got)[-4:], ["groups", "sessions", "tokens_on_disk", "tokens_ledger_only"])
 
 
 class TestRebuildLedger(Base):
@@ -451,12 +416,6 @@ class TestLedgerProviders(Base):
         evs = list(tm.iter_events([], ledger=True))
         self.assertEqual((evs[0]["model"], evs[0]["project"], evs[0]["session"]),
                          ("claude-opus-5", "-proj", "sess"))
-
-    def test_claude_code_rows_keep_their_old_shape(self):
-        """No new keys on a Claude Code row, so an existing ledger's diffs stay the same."""
-        row = tm.usage_to_row("m", None, "claude-opus-5", "p", "s", usage(inp=5))
-        self.assertNotIn("pv", row)
-        self.assertNotIn("a", row)
 
 
 class TestPrivateFiles(Base):

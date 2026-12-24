@@ -43,7 +43,7 @@ Run the suite after any change:
 python3 tests/test_tokenmeter.py
 ```
 
-Standard library only, no network, about ten seconds. It runs every test module
+Standard library only, no network, about three seconds. It runs every test module
 in `tests/`; one area runs on its own, as:
 
 ```bash

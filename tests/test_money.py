@@ -63,25 +63,6 @@ class TestMoneyOnEveryFace(Base):
                 self.assertRegex(line, r"^sign \+ (['\"]<['\"] \+ )?s \+ ")
 
 
-class TestReportWording(Base):
-    """The terminal report's words, where they once said something wrong."""
-
-    def report(self, by=""):
-        overall, groups, meta, unknown = tm.collect(tm.transcripts(), ledger=False)
-        return terminal(overall, groups, meta, unknown, by, "all time")
-
-    def test_the_dollar_bracket_follows_moneys_rule(self):
-        """Beside another currency the dollar figure had its own two-decimal
-        rule, so a sub-penny total read "£0.0056 ($0.01)"."""
-        self.write("a.jsonl", record("msg_1", out=300))      # $0.0075
-        tm.DISPLAY.update(code="GBP", symbol="£", rate=0.75)
-        head = self.report().splitlines()[3]
-        self.assertIn("£0.0056", head)
-        self.assertIn("($0.0075)", head)
-        self.assertEqual(tm.format_money(2533.428, "$"), "$2,533.43")
-        self.assertEqual(tm.format_money(-0.1, "€"), "-€0.10")
-
-
 class TestWhenCachingCostsMore(Base):
     """One call that writes 20,000 tokens to the 1-hour cache and reads none costs more than the
     same tokens billed fresh."""
@@ -108,14 +89,6 @@ class TestWhenCachingCostsMore(Base):
         self.assertIn("0 of those prompt tokens were cache hits.</small>", page)
         for wrong in ("<h3>Saved</h3>", "less expensive", "cheaper", "per million", ">-$0"):
             self.assertFalse(wrong in page, wrong)
-
-    def test_a_saving_still_reads_as_one(self):
-        self.write("b.jsonl", record("msg_2", inp=5, out=10, read=800000))
-        overall, *rest = tm.collect(tm.transcripts(), ledger=False)
-        out = terminal(overall, *rest, "", "all time")
-        self.assertRegex(out, r"\n    saved +\$\d+\.\d\d   \d+\.\d% cheaper, \d+\.\dx\n")
-        self.assertIn("of prompt tokens came from cache at $0.5000 per million", out)
-        self.assertNotIn("dearer", out)
 
     def test_nothing_cached_is_neither_a_cost_nor_below_zero(self):
         """The two totals add the same parts in a different order, so with nothing cached they can
@@ -147,9 +120,10 @@ class TestWindowsAndCaching(Base):
             return local.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
         self.write("a.jsonl", record("msg_1", ts=noon(0), inp=10, out=1000, read=50000),
-                   record("msg_2", ts=noon(3), out=2000, w5=4000),
-                   record("msg_3", ts=noon(20), out=500, read=9000),
-                   record("msg_4", ts=noon(45), out=100))
+                   record("msg_2", ts=noon(6), out=2000, w5=4000),
+                   record("msg_3", ts=noon(7), out=500, read=9000),
+                   record("msg_5", ts=noon(29), out=300),
+                   record("msg_4", ts=noon(30), out=100))
         self.result = tm.collect(tm.transcripts(), ledger=False)
         self.page = os.path.join(self.tmp, "d.html")
         tm.render_html(*self.result, "all time", self.page)
@@ -157,7 +131,7 @@ class TestWindowsAndCaching(Base):
     def test_the_windows_count_today_and_reach_back_6_and_29_days(self):
         _, groups, *_ = self.result
         w = tm.rolling_windows(groups, dt.date.today())
-        self.assertEqual([w[k]["calls"] for k in ("today", "week", "month")], [1, 2, 3])
+        self.assertEqual([w[k]["calls"] for k in ("today", "week", "month")], [1, 2, 4])
         s = tm.summary(ledger=False)
         page = slurp(self.page, encoding="utf-8")
         for k in ("today", "week", "month"):

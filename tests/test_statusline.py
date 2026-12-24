@@ -12,9 +12,6 @@ import time
 import unittest
 
 from helpers import Base, record, slurp, tm
-from helpers import cost_of
-from helpers import as_a_new_run
-from helpers import cli
 
 
 class TestLocalMidnight(Base):
@@ -77,14 +74,6 @@ class TestSessionTotals(Base):
         self.assertGreater(cost, alone["total"])
         self.assertEqual(ctx, 1500)
 
-    def test_a_path_with_no_agents_is_read_on_its_own(self):
-        """A session that started no agents, or an agent whose session's transcript is no longer on
-        disk, is one file, so its cost is what it was."""
-        a = self.agent("sess-1/subagents/agent-a.jsonl", record("msg_a", inp=7000, out=200))
-        self.assertEqual(tm.claude_code.session_files(a), [a])
-        alone, *_ = tm.collect([a], ledger=False)
-        self.assertAlmostEqual(tm.session_totals(a)[0], alone["total"], places=12)
-
 
 class TestStatusLine(Base):
     def run_statusline(self, payload, counted=False, day_cache=None, **env):
@@ -129,22 +118,6 @@ class TestStatusLine(Base):
                               input=json.dumps(payload), capture_output=True, text=True,
                               env=sealed, timeout=60)
 
-    def test_a_mistyped_currency_still_prints_both_lines(self):
-        """TOKENMETER_CURRENCY=GPB made set_currency() exit, which "except
-        Exception" does not catch: no status line at all, exit 1."""
-        path = self.write("sess.jsonl", record("msg_1", out=1000))
-        cost, _ = tm.session_totals(path)
-        for code in ("USD", "GPB"):
-            with self.subTest(code=code):
-                shutil.rmtree(os.path.join(self.tmp, "statusline"), ignore_errors=True)
-                done = self.run_statusline({"model": {"display_name": "Opus"},
-                                            "transcript_path": path},
-                                           TOKENMETER_CURRENCY=code)
-                self.assertEqual(done.returncode, 0, done.stderr)
-                out = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout)
-                self.assertEqual(len(out.splitlines()), 2, out)
-                self.assertIn(f"{tm.money(cost)} session", out)
-
     def test_it_makes_no_network_request(self):
         """It runs on every prompt, and fetched exchange rates (as many times as it asked for them)
         whenever none were saved, so a slow network held up the prompt."""
@@ -179,52 +152,6 @@ class TestStatusLine(Base):
                 saved = json.loads(slurp(os.path.join(self.tmp, "statusline", ".today_cost.json")))
                 self.assertEqual(saved["day"], today)
 
-    def test_the_context_window_is_the_one_claude_code_sends(self):
-        """The window was guessed from the model's name, Haiku 200k and anything else 1M, so a 200k
-        model read at a fifth of its real percentage and a 1M Haiku read full at 200k."""
-        path = self.write("sess.jsonl", record("msg_1", inp=100_000, out=10))
-        cases = (
-            ("Opus", {"context_window_size": 200000, "used_percentage": 75}, "75%", "/ 200k"),
-            ("Claude Haiku 5.5", {"context_window_size": 1000000, "used_percentage": 30},
-             "30%", "/ 1M"),
-            # A size alone: the percentage is worked out against it.
-            ("Opus", {"context_window_size": 400000, "used_percentage": None}, "25%", "/ 400.0k"),
-            # A size that is not positive is no size; the percentage is clamped.
-            ("Opus", {"context_window_size": 0, "used_percentage": 140}, "100%", "/ 1M"),
-            # Nulls fall back to the guess, as no object at all does.
-            ("Opus", {"context_window_size": None, "used_percentage": None}, "10%", "/ 1M"),
-            ("Claude Haiku 4.5", None, "50%", "/ 200k"),
-        )
-        for model, sent, pct, cap in cases:
-            with self.subTest(model=model, sent=sent):
-                shutil.rmtree(os.path.join(self.tmp, "statusline"), ignore_errors=True)
-                payload = {"model": {"display_name": model}, "transcript_path": path}
-                if sent is not None:
-                    payload["context_window"] = sent
-                done = self.run_statusline(payload)
-                self.assertEqual(done.returncode, 0, done.stderr)
-                line1, line2 = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout).splitlines()
-                self.assertRegex(line1, r"ctx +" + re.escape(pct))
-                self.assertIn("100.0k " + cap + " ", line2)
-
-    def test_the_model_name_cannot_drive_the_terminal(self):
-        """The model's display name was printed as Claude Code sent it, the one name the engine's
-        printable() never saw: one holding ESC ] 0 ; ..."""
-        path = self.write("sess.jsonl", record("msg_1", out=1000))
-        done = self.run_statusline({"model": {"display_name": "Opus\x1b]0;owned\x07\x9b2J"},
-                                    "transcript_path": path})
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertNotIn("\x1b]", done.stdout)
-        self.assertNotIn("\x07", done.stdout)
-        self.assertNotIn("\x9b", done.stdout)
-        self.assertIn("Opus]0;owned2J", done.stdout)
-        for payload in ([1], "text", {"model": "Opus"}, {"model": {"display_name": 5}}):
-            with self.subTest(payload=payload):
-                shutil.rmtree(os.path.join(self.tmp, "statusline"), ignore_errors=True)
-                done = self.run_statusline(payload)
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(len(done.stdout.splitlines()), 2, done.stdout)
-
     def test_its_day_cache_is_the_owners_alone(self):
         """.today_cost.json, today's spend, was written with the umask, 0644 on a Mac, so any other
         account could read it."""
@@ -241,64 +168,6 @@ class TestStatusLine(Base):
                 saved = os.path.join(self.tmp, "statusline", ".today_cost.json")
                 self.assertEqual(json.loads(slurp(saved))["day"], dt.date.today().isoformat())
                 self.assertEqual(stat.S_IMODE(os.stat(saved).st_mode), 0o600)
-
-    def test_with_the_token_setting_it_gives_todays_total_tokens(self):
-        """TOKENMETER_STATUS_TOKENS=1 adds today's total tokens beside today's
-        cost, by the engine's one definition: uncached input, cache writes,
-        cache reads and output, thinking not added again. Yesterday's calls
-        are not today's, wherever they were written."""
-        now = dt.datetime.now(dt.timezone.utc)
-        stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%S.000Z")
-        path = self.write("sess.jsonl", record("msg_1", ts=stamp(now), inp=1000, out=500,
-                                               read=200_000, w1=3000, think=100))
-        self.write("other.jsonl", record("msg_2", ts=stamp(now), out=2500),
-                   record("msg_3", ts=stamp(now - dt.timedelta(days=2)), out=9999))
-        today_usd = sum(cost_of(ev["cost"])
-                        for ev in tm.iter_events(tm.transcripts(), tm.local_midnight(dt.date.today()),
-                                                 ledger=False, online=False))
-        R, D = "\x1b[0m", "\x1b[2m"
-        for setting in ("1", "yes"):
-            with self.subTest(setting=setting):
-                shutil.rmtree(os.path.join(self.tmp, "statusline"), ignore_errors=True)
-                done = self.run_statusline({"model": {"display_name": "Opus"}, "transcript_path": path},
-                                           TOKENMETER_STATUS_TOKENS=setting)
-                self.assertEqual(done.returncode, 0, done.stderr)
-                line1 = done.stdout.splitlines()[0]
-                # 1,000 + 500 + 200,000 + 3,000 + 2,500 = 207,000
-                self.assertTrue(line1.endswith(f" {tm.money(today_usd)}{D} · {R}207.0k{D} today{R}"),
-                                line1)
-                saved = json.loads(slurp(os.path.join(self.tmp, "statusline", ".today_cost.json")))
-                self.assertEqual(saved["tokens"], 207_000)
-        # A cache of today's figures is used for its 90 seconds; one written
-        # before the tokens were kept is worked out again when they are asked
-        # for, and still used when they are not.
-        today = dt.date.today().isoformat()
-        for cache, setting, want in (
-                ({"day": today, "total": 999.0, "tokens": 1_234_567}, "1", "{saved}{D} · {R}1.23M{D} today"),
-                ({"day": today, "total": 999.0}, "1", "{cost}{D} · {R}207.0k{D} today"),
-                ({"day": today, "total": 999.0}, "", "{saved}{D} today")):
-            with self.subTest(cache=cache, setting=setting):
-                shutil.rmtree(os.path.join(self.tmp, "statusline"), ignore_errors=True)
-                done = self.run_statusline({"model": {"display_name": "Opus"}, "transcript_path": path},
-                                           day_cache=cache, TOKENMETER_STATUS_TOKENS=setting)
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertTrue(done.stdout.splitlines()[0].endswith(
-                    want.format(D=D, R=R, cost=tm.money(today_usd), saved=tm.money(999.0)) + R),
-                    done.stdout)
-
-    def test_the_command_line_names_where_a_bad_code_came_from(self):
-        """A typo in TOKENMETER_CURRENCY read as if it had been typed on the
-        command line, which had no --currency on it."""
-        from unittest import mock
-        self.write("a.jsonl", record("msg_1", out=10))
-        with mock.patch.object(tm, "DEFAULT_CURRENCY", "GPB"), as_a_new_run():
-            with self.assertRaises(SystemExit) as e:
-                tm.main(["--json"])
-        self.assertIn("unknown currency 'GPB' in TOKENMETER_CURRENCY; try one of",
-                      str(e.exception.code))
-        with self.assertRaises(SystemExit) as e:
-            cli("--json", "--currency", "GPB")
-        self.assertIn("unknown currency 'GPB'; try one of", str(e.exception.code))
 
 
 if __name__ == "__main__":

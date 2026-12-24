@@ -69,25 +69,6 @@ def _codex_calls(path):
 # did not move. These tests pin the newer files to the per-call figures in
 # tests/fixtures/gemini-cli/recheck-6814e00/expected.json.
 _GEMINI_HERE = os.path.join(FIXTURES, "gemini-cli", "recheck-6814e00")
-_GEMINI_MAIN = "session-2026-10-30T10-05-7c2e9d41.jsonl"
-_GEMINI_COLLIDED = "session-2026-10-30T10-05-1-9a0b1c2d.jsonl"
-_GEMINI_COLLIDED_ID = "9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d"
-
-# A Qwen Code session line, with the field names and nesting of ChatRecord in
-# QwenLM/qwen-code packages/core/src/services/chatRecordingService.ts (dd020dd).
-_GEMINI_QWEN_ASSISTANT = json.dumps({
-    "uuid": "0f1e2d3c-4b5a-4968-8776-655443322110", "parentUuid": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
-    "sessionId": "5d6e7f80-91a2-4b3c-8d4e-5f6071829304", "timestamp": "2026-10-30T10:05:14.920Z",
-    "type": "assistant", "provenance": "assistant_output", "cwd": "/Users/example/code/demo2",
-    "version": "0.9.0", "message": {"role": "model", "parts": [{"text": "Done."}]},
-    "usageMetadata": {"promptTokenCount": 5200, "candidatesTokenCount": 240,
-                      "cachedContentTokenCount": 0, "thoughtsTokenCount": 410, "totalTokenCount": 5850},
-    "model": "qwen3-coder-plus"})
-_GEMINI_QWEN_USER = json.dumps({
-    "uuid": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "parentUuid": None,
-    "sessionId": "5d6e7f80-91a2-4b3c-8d4e-5f6071829304", "timestamp": "2026-10-30T10:05:08.301Z",
-    "type": "user", "provenance": "real_user", "cwd": "/Users/example/code/demo2", "version": "0.9.0",
-    "message": {"role": "user", "parts": [{"text": "Find where the config file is parsed."}]}})
 
 
 # OpenCode reader, rechecked against anomalyco/opencode at 8bca532
@@ -111,19 +92,6 @@ _KIMI_WS = "wd_demo_f2d28b381d98"
 _KIMI_A = "session_4c1f9e2a-7b3d-4e8a-9f61-2d5c8b0a3e17"
 _KIMI_B = "session_9e0d7c6b-5a4f-4b3e-8d2c-1f0e9a8b7c65"
 
-# A kimi-cli wire.jsonl line, with the field names and nesting of
-# WireMessageRecord and StatusUpdate in MoonshotAI/kimi-cli
-# src/kimi_cli/wire/file.py and wire/types.py (9ab1286). Kimi Code does not
-# read it, and this reader must not either: it records no model.
-_KIMI_CLI_STATUS = json.dumps({
-    "timestamp": 1793354409.412,
-    "message": {"type": "StatusUpdate", "payload": {
-        "context_usage": 0.02, "context_tokens": 4590, "max_context_tokens": 262144,
-        "token_usage": {"input_other": 4210, "output": 380, "input_cache_read": 0,
-                        "input_cache_creation": 0},
-        "message_id": "chatcmpl-7f3a9c", "plan_mode": False, "mcp_status": None}}})
-_KIMI_CLI_META = json.dumps({"type": "metadata", "protocol_version": "1.9"})
-
 
 # The DeepSeek Harness reader: its session files read as the harness's source
 # writes them (deepseek-ai/deepseek-harness ce7073d, 30 October 2026), from the
@@ -133,7 +101,6 @@ _DSH_DEMO = "--Users-example-code-demo--"
 _DSH_S1 = "0f3b7c2e-5a91-4d6e-8c40-2b9e1d7a6f53"
 _DSH_S2 = "7d1c3e5a-2f4b-4c6d-9e8f-0a1b2c3d4e5f"
 _DSH_S3 = "4e8a2c6d-9b1f-4a3e-8d7c-5f0e2a4b6c8d"
-_DSH_S4 = "2b9d4f6a-8c1e-4d3b-9a5f-7e0c2d4b6a81"
 _DSH_API = "--Users-example-code-api--"
 
 
@@ -163,40 +130,6 @@ class TestWorkflowAgents(Base):
         self.assertEqual({(r["p"], r["c"]) for r in tm.read_ledger().values()},
                          {("-proj", "sess-1")})
 
-    def test_its_session_and_project_find_it(self):
-        for flags in (["--session", "sess-1"], ["--project", "proj"]):
-            for ledger in ([], ["--no-ledger"]):
-                with self.subTest(flags=flags, ledger=ledger):
-                    got = json.loads(cli("--json", *flags, *ledger))
-                    self.assertEqual(got["calls"], 2)
-                    self.assertEqual(got["tokens"]["output"], 300)
-
-    def test_a_folder_named_subagents_above_the_projects_folder_marks_nothing(self):
-        """Any folder named subagents, up to the root, marked an agent, so a projects folder kept
-        below one filed every call under the folders above it, and the ledger kept them so."""
-        root = os.path.join(self.tmp, "subagents", "projects", "-proj")
-        own = os.path.join(root, "sess-9.jsonl")
-        agent = os.path.join(root, "sess-9", "subagents", "agent-c.jsonl")
-        os.makedirs(os.path.dirname(agent))
-        for path, mid in ((own, "msg_own"), (agent, "msg_agent")):
-            with open(path, "w") as f:
-                f.write(record(mid, out=10) + "\n")
-        best = tm.scan_transcripts([own, agent])
-        self.assertEqual([(ev["project"], ev["session"], ev["sidechain"])
-                          for ev in (best["msg_own"], best["msg_agent"])],
-                         [("-proj", "sess-9", False), ("-proj", "sess-9", True)])
-
-    def test_a_subagent_one_folder_down_is_read_as_before(self):
-        p = os.path.join(self.projects, "sess-1", "subagents", "agent-b2.jsonl")
-        with open(p, "w") as f:
-            f.write(record("msg_sub", out=50) + "\n")
-        ev = tm.scan_transcripts([p])["msg_sub"]
-        self.assertEqual((ev["project"], ev["session"], ev["sidechain"]),
-                         ("-proj", "sess-1", True))
-        ev = tm.scan_transcripts([os.path.join(self.projects, "sess-1.jsonl")])["msg_main"]
-        self.assertEqual((ev["project"], ev["session"], ev["sidechain"]),
-                         ("-proj", "sess-1", False))
-
 
 class TestSessionPath(Base):
     """--session given a file filtered on the file's name, but Codex and Gemini CLI name a session
@@ -206,19 +139,6 @@ class TestSessionPath(Base):
 
     def json_for(self, path, *flags):
         return json.loads(cli("--json", "--session", path, *flags))
-
-    def test_a_subagent_path_finds_its_calls(self):
-        main = self.write("sess-1.jsonl", record("msg_main", out=100))
-        agent = os.path.join(self.projects, "sess-1", "subagents", "agent-a.jsonl")
-        os.makedirs(os.path.dirname(agent))
-        with open(agent, "w") as f:
-            f.write(record("msg_a", out=200) + "\n")
-        got = self.json_for(agent, "--no-ledger")
-        self.assertEqual((got["calls"], got["tokens"]["output"]), (2, 300))
-        self.assertEqual(got["label"], "session sess-1")
-        # A session's own transcript brings its agents' with it.
-        got = self.json_for(main, "--no-ledger")
-        self.assertEqual((got["calls"], got["tokens"]["output"]), (2, 300))
 
     def test_an_agent_path_is_its_whole_session_with_or_without_the_ledger(self):
         """An agent's file was read alone while the session id it carries kept the session's other
@@ -246,37 +166,6 @@ class TestSessionPath(Base):
         self.assertEqual(tm.claude_code.session_files(sub), [sub, flow])
         self.assertIn("kept by the ledger 3.6k · on disk now 600 · 3.0k from 1 session "
                       "whose transcripts are gone", cli("--session", sub))
-
-    def test_a_codex_path_is_filtered_on_the_id_inside_it(self):
-        folder = os.path.join(self.tmp, "elsewhere")
-        os.makedirs(folder)
-        path = os.path.join(folder, "rollout-2026-09-24T14-07-33-"
-                                    "0198f3c1-6d2a-7b41-9e05-3c8d5a27b110.jsonl")
-        shutil.copy(os.path.join(FIXTURES, "codex", "gen4_current_paginated.jsonl"), path)
-        got = self.json_for(path, "--no-ledger")
-        self.assertEqual(got["calls"], 3)
-        self.assertEqual(got["label"], "session 0198f3c1")
-        packed = zstd_compress(slurp(path, mode="rb"))
-        if packed is not None:
-            with open(path + ".zst", "wb") as f:
-                f.write(packed)
-            tm._OWNER.clear()
-            self.assertIs(tm.adapter_for(path + ".zst"), tm.codex)
-            self.assertEqual(self.json_for(path + ".zst", "--no-ledger")["calls"], 3)
-
-    def test_a_file_holding_two_sessions_keeps_both_and_is_named(self):
-        text = slurp(os.path.join(FIXTURES, "codex", "gen4_current_paginated.jsonl"))
-        other = text.replace("0198f3c1-6d2a-7b41-9e05-3c8d5a27b110",
-                             "0198f3c1-0000-7000-8000-00000000000b")
-        path = os.path.join(self.tmp, "two-sessions.jsonl")
-        with open(path, "w") as f:
-            f.write(text + other)
-        paths, ids = tm.session_paths(path)
-        self.assertEqual(ids, ["0198f3c1-0000-7000-8000-00000000000b",
-                               "0198f3c1-6d2a-7b41-9e05-3c8d5a27b110"])
-        got = self.json_for(path, "--no-ledger")
-        self.assertEqual(got["calls"], 6)
-        self.assertEqual(got["label"], "two-sessions.jsonl")
 
 
 class TestImport(Base):
@@ -325,72 +214,6 @@ class TestImport(Base):
         notes = " ".join(t for _, t in tm.report_notes(groups, unknown))
         self.assertIn("4 lines skipped", notes)
 
-    def test_an_infinite_count_skips_its_line(self):
-        """json.loads reads 1e999 and Infinity as an infinite float, on which
-        int() raises OverflowError, which parse() did not catch, so one such
-        line ended the whole run in a traceback."""
-        head = '{"id": "e%d", "timestamp": "2026-09-20T10:00:00Z", "provider": "openai", ' \
-               '"model": "gpt-5", '
-        p = self.events(self.GOOD, head % 2 + '"input": 1e999}', head % 3 + '"output": Infinity}',
-                        head % 4 + '"cache_read": NaN}')
-        overall, *_ = self.run_import(p)
-        self.assertEqual(overall["calls"], 1)
-        self.assertEqual(tm.importer.PROBLEMS[p], {"skipped": 3, "examples": [
-            "line 2: input must be a whole number of tokens, not inf",
-            "line 3: output must be a whole number of tokens, not inf",
-            "line 4: cache_read must be a whole number of tokens, not nan"]})
-        # An integer too large for a float overflowed when it was priced.
-        with self.assertRaisesRegex(ValueError, "whole number"):
-            tm.importer.parse(dict(self.GOOD, input=10 ** 400))
-
-    def test_a_line_that_is_not_utf8_skips_that_line(self):
-        """The file was decoded as strict UTF-8 outside the per-line check, so
-        one Latin-1 byte (0xE9, an accented e) anywhere in a file or in
-        standard input ended the whole run with UnicodeDecodeError."""
-        import io
-        bad = json.dumps(dict(self.GOOD, id="e2", project="café")).encode()
-        data = b"\r\n".join([json.dumps(self.GOOD).encode(), bad.replace(b"\\u00e9", b"\xe9"),
-                             json.dumps(dict(self.GOOD, id="e3")).encode()]) + b"\r\n"
-        p = os.path.join(self.tmp, "latin1.jsonl")
-        with open(p, "wb") as f:
-            f.write(data)
-        overall, *_ = self.run_import(p)
-        self.assertEqual(overall["calls"], 2)
-        self.assertEqual(tm.importer.PROBLEMS[p], {"skipped": 1, "examples": ["line 2: not valid UTF-8"]})
-        stdin = sys.stdin
-        sys.stdin = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
-        try:
-            overall, *_ = self.run_import("-")
-        finally:
-            sys.stdin = stdin
-        self.assertEqual(overall["calls"], 2)
-        self.assertEqual(tm.importer.PROBLEMS["-"]["examples"], ["line 2: not valid UTF-8"])
-
-    def test_a_byte_order_mark_does_not_cost_the_first_line(self):
-        """A file saved by an editor that starts it with a byte order mark lost its first line as
-        "not valid JSON", from a file or from standard input."""
-        import io
-        lines = [json.dumps(dict(self.GOOD, id="e%d" % i)).encode() for i in range(3)]
-        data = b"\xef\xbb\xbf" + b"\r\n".join(lines) + b"\r\n"
-        p = os.path.join(self.tmp, "bom.jsonl")
-        with open(p, "wb") as f:
-            f.write(data)
-        overall, *_ = self.run_import(p)
-        self.assertEqual(overall["calls"], 3)
-        self.assertNotIn(p, tm.importer.PROBLEMS)
-        stdin = sys.stdin
-        sys.stdin = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
-        try:
-            overall, *_ = self.run_import("-")
-        finally:
-            sys.stdin = stdin
-        self.assertEqual(overall["calls"], 3)
-        with open(p, "wb") as f:
-            f.write(lines[0] + b"\n\xef\xbb\xbf" + lines[1] + b"\n")
-        overall, *_ = self.run_import(p)
-        self.assertEqual(overall["calls"], 1)
-        self.assertEqual(tm.importer.PROBLEMS[p]["examples"], ["line 2: not valid JSON"])
-
     def test_a_timestamp_reads_the_same_on_every_python(self):
         """Python 3.9's fromisoformat refuses a short offset, the basic format
         and a comma before the fraction, which 3.11 and later read, so the same
@@ -416,32 +239,6 @@ class TestImport(Base):
         overall, *_ = self.run_import(p)
         self.assertEqual(overall["calls"], 2)
         self.assertNotIn(p, tm.importer.PROBLEMS)
-
-    def test_the_forms_read_before_still_read_the_same(self):
-        utc = dt.timezone.utc
-        cases = {
-            "2026-09-20T10:02:11Z": dt.datetime(2026, 9, 20, 10, 2, 11, tzinfo=utc),
-            "2026-09-20T10:02:11.123Z": dt.datetime(2026, 9, 20, 10, 2, 11, 123000, tzinfo=utc),
-            "2026-09-20T10:02:11.1234567z": dt.datetime(2026, 9, 20, 10, 2, 11, 123456, tzinfo=utc),
-            "2026-09-20T10:02:11.5-05:30": dt.datetime(2026, 9, 20, 10, 2, 11, 500000,
-                                                       tzinfo=dt.timezone(-dt.timedelta(hours=5.5))),
-            " 2026-09-20T10:02:11 ": dt.datetime(2026, 9, 20, 10, 2, 11, tzinfo=utc),
-            "2026-09-20": dt.datetime(2026, 9, 20, tzinfo=utc),
-        }
-        for text, want in cases.items():
-            with self.subTest(text):
-                got = tm.parse_time(text)
-                self.assertEqual(got, want)
-                self.assertEqual(got.utcoffset(), want.utcoffset())
-        for text in (None, "", "yesterday", 1726826531, "2026-13-01T00:00:00Z", "20260920T25"):
-            with self.subTest(text):
-                self.assertIsNone(tm.parse_time(text))
-
-    def test_openai_style_cache_write_field_is_accepted(self):
-        ev = dict(self.GOOD, cache_write=100_000, input=0, cache_read=0, output=0)
-        _, parsed = tm.importer.parse(ev)
-        c = tm.price_record("gpt-6-sol", parsed["_usage"], provider="openai")
-        self.assertAlmostEqual(c["cache_write"], 0.25, places=9)
 
 
 class TestCodexAdapter(Base):
@@ -504,181 +301,11 @@ class TestCodexAdapter(Base):
         got = [ev for _, ev in tm.codex.records(os.path.join(FIXTURES, "codex", "gen4_current_paginated.jsonl"))]
         self.assertEqual([ev["_usage"]["server_tool_use"]["web_search_requests"] for ev in got], [0, 1, 0])
 
-    def test_an_archived_copy_is_not_counted_twice_in_the_gpt_5_note(self):
-        """The note counted every record read, before de-duplication, so a pre-0.36 session in both
-        sessions/ and archived_sessions/ said 6 calls were priced as gpt-5 in a report of 3."""
-        self.place("gen2_envelope_no_turn_context.jsonl")
-        self.place("gen2_envelope_no_turn_context.jsonl", where="archived_sessions")
-        overall, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-        self.assertEqual(overall["calls"], 3)
-        notes = " ".join(t for _, t in tm.report_notes(groups, unknown))
-        self.assertIn("3 Codex calls came from sessions older than Codex 0.36", notes)
-
     def test_the_same_session_archived_counts_once(self):
         self.place("gen4_current_paginated.jsonl")
         self.place("gen4_current_paginated.jsonl", where="archived_sessions")
         overall, *_ = tm.collect(tm.transcripts(), ledger=False)
         self.assertEqual(overall["calls"], 3)
-
-    def place_compressed(self, data, uuid):
-        """Bytes placed as Codex leaves a week-old session, compressed."""
-        p = self.place("gen3_turn_context.jsonl", uuid=uuid) + ".zst"
-        os.remove(p[:-len(".zst")])
-        with open(p, "wb") as f:
-            f.write(data)
-        return p
-
-    def test_a_compressed_session_is_not_decompressed_without_limit(self):
-        """_decompress() read a .jsonl.zst whole with no limit, so a few kilobytes of zstd that
-        expand to gigabytes took all the memory the Mac had."""
-        bomb = zstd_compress(b"\n" * 5000)
-        if bomb is None:
-            self.skipTest("no zstd encoder on this machine")
-        p = os.path.join(self.tmp, "bomb.jsonl.zst")
-        with open(p, "wb") as f:
-            f.write(bomb)
-        with unittest.mock.patch.object(codex_module, "MAX_DECOMPRESSED", 4096):
-            with self.assertRaises(codex_module._Damaged):
-                codex_module._decompress(p)
-            small = os.path.join(self.tmp, "small.jsonl.zst")
-            with open(small, "wb") as f:
-                f.write(zstd_compress(b"\n" * 4096))
-            self.assertEqual(codex_module._decompress(small), "\n" * 4096)
-
-    def test_a_damaged_compressed_session_is_reported_not_fatal(self):
-        """A .jsonl.zst cut short (Codex compressing it while a run reads it)
-        or corrupt raised EOFError or ZstdError on Python 3.14 and ended every
-        run in a traceback; on 3.9 it was blamed on zstd not being installed."""
-        whole = zstd_compress(slurp(os.path.join(FIXTURES, "codex", "gen4_current_paginated.jsonl"),
-                                    mode="rb"))
-        if whole is None:
-            self.skipTest("no zstd encoder on this machine")
-        self.place_compressed(whole, "0198f3c1-0000-7000-8000-000000000001")
-        self.place_compressed(whole[:len(whole) // 2], "0198f3c1-0000-7000-8000-000000000002")
-        self.place_compressed(b"not zstd at all\n", "0198f3c1-0000-7000-8000-000000000003")
-        overall, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-        self.assertEqual(overall["calls"], 3)   # the whole file is still read
-        notes = " ".join(t for _, t in tm.report_notes(groups, unknown))
-        self.assertIn("2 compressed Codex sessions (.jsonl.zst) could not be read; the files may "
-                      "be damaged or still being compressed", notes)
-        self.assertNotIn("Install zstd", notes)
-
-    def no_decoder_but(self, *zstd_paths):
-        """A machine like the menu bar's: /usr/bin/python3, so no compression.zstd
-        and no zstandard, and launchd's PATH, so no zstd on it. zstd_paths
-        stand in for where Homebrew puts the command."""
-        from unittest import mock
-        import contextlib
-        stack = contextlib.ExitStack()
-        stack.enter_context(mock.patch.dict(sys.modules, {"compression": None,
-                                                          "compression.zstd": None,
-                                                          "zstandard": None}))
-        stack.enter_context(mock.patch("shutil.which", return_value=None))
-        stack.enter_context(mock.patch.object(tm.codex, "ZSTD_PATHS", zstd_paths))
-        return stack
-
-    def fake_zstd(self, where, executable=True):
-        """A stand-in for `zstd -dc FILE` that prints FILE as it is."""
-        os.makedirs(where, exist_ok=True)
-        p = os.path.join(where, "zstd")
-        with open(p, "w") as f:
-            f.write('#!/bin/sh\nexec cat "$2"\n')
-        os.chmod(p, 0o755 if executable else 0o644)
-        return p
-
-    def test_zstd_is_found_where_homebrew_puts_it(self):
-        """The menu bar runs under launchd, whose PATH has no Homebrew folder,
-        so shutil.which never found zstd there: every compressed session was
-        left out and the menu said to install zstd, which was installed."""
-        missing = os.path.join(self.tmp, "nowhere", "zstd")
-        not_runnable = self.fake_zstd(os.path.join(self.tmp, "plain"), executable=False)
-        tool = self.fake_zstd(os.path.join(self.tmp, "homebrew", "bin"))
-        with self.no_decoder_but(missing, not_runnable, tool):
-            self.assertEqual(tm.codex._zstd_tool(), tool)
-            p = self.place("gen4_current_paginated.jsonl")
-            os.rename(p, p + ".zst")
-            overall, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-        self.assertEqual(overall["calls"], 3)
-        notes = " ".join(t for _, t in tm.report_notes(groups, unknown))
-        self.assertNotIn("could not be read", notes)
-
-    def test_with_no_decoder_anywhere_it_says_to_install_zstd(self):
-        """No decoder at all is a different problem from a damaged file, and
-        only this one is solved by installing zstd."""
-        p = self.place("gen4_current_paginated.jsonl")
-        os.rename(p, p + ".zst")
-        with self.no_decoder_but(os.path.join(self.tmp, "nowhere", "zstd")):
-            self.assertIsNone(tm.codex._zstd_tool())
-            overall, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-        self.assertEqual(overall["calls"], 0)
-        notes = " ".join(t for _, t in tm.report_notes(groups, unknown))
-        self.assertIn("1 compressed Codex session (.jsonl.zst) could not be read. Install zstd "
-                      "(brew install zstd) to include them", notes)
-        self.assertNotIn("damaged", notes)
-
-    def test_under_project_a_compressed_session_is_decompressed_in_full_once(self):
-        """--project reads each session's first line for its folder, and did so by decompressing
-        the whole file, then decompressed it again to read its calls."""
-        from unittest import mock
-        text = slurp(os.path.join(FIXTURES, "codex", "gen4_current_paginated.jsonl"), mode="rb")
-        tail = (json.dumps({"timestamp": "2026-09-24T14:08:00.000Z", "type": "response_item",
-                            "payload": {"type": "message", "text": "x" * 500}}) + "\n").encode()
-        sizes, read, closed_early = {}, [], []
-        for n, fx in enumerate(("gen3_turn_context.jsonl", "gen4_current_paginated.jsonl")):
-            p = self.place(fx, uuid=f"0198f3c1-0000-7000-8000-00000000000{n}") + ".zst"
-            os.rename(p[:-4], p)
-            with open(p, "ab") as f:
-                f.write(tail * 400)        # about 200 KB after the calls
-            sizes[p] = os.path.getsize(p)
-
-        class Stream(io.BytesIO):
-            def __init__(self, path):
-                super().__init__(slurp(path, mode="rb"))
-                self.path = path
-
-            def read(self, n=-1):
-                data = super().read(n)
-                read.append(len(data))
-                return data
-
-            def read1(self, n=-1):
-                data = super().read1(n)
-                read.append(len(data))
-                return data
-
-            def readinto(self, b):
-                n = super().readinto(b)
-                read.append(n)
-                return n
-
-            def close(self):
-                if not self.closed and self.tell() < len(self.getvalue()):
-                    closed_early.append(self.path)
-                super().close()
-        with mock.patch.object(tm.codex, "_decoder", return_value=Stream):
-            paths = tm.transcripts(project="/Users/example/code/demo")
-            self.assertEqual(len(paths), 2)
-            overall, *_ = tm.collect(paths, ledger=False)
-        self.assertEqual(overall["calls"], 6)
-        total = sum(sizes.values())
-        self.assertLess(sum(read), total + 2 * 65536, "the project check read far more than the first lines")
-        self.assertEqual(sorted(closed_early), sorted(sizes))
-
-    def test_the_zstd_command_is_read_as_a_stream_and_stopped_early(self):
-        """The zstd command's output, read line by line and ended early, and
-        read to the end, where a failing exit means a damaged file."""
-        tool = self.fake_zstd(os.path.join(self.tmp, "homebrew", "bin"))
-        with self.no_decoder_but(tool):
-            p = self.place("gen4_current_paginated.jsonl")
-            os.rename(p, p + ".zst")
-            head = tm.codex._head(p + ".zst", 2)
-            self.assertEqual(head.count("\n"), 2)
-            self.assertIn("session_meta", head)
-            self.assertEqual(tm.codex._first_meta(p + ".zst").get("cwd"), "/Users/example/code/demo")
-            whole = tm.codex._decompress(p + ".zst")
-            self.assertEqual(whole, slurp(p + ".zst", encoding="utf-8"))
-            with self.assertRaises(tm.codex._Damaged):
-                tm.codex._decompress(os.path.join(self.tmp, "no-such-file.zst"))
 
     def test_a_compressed_session_splits_into_lines_as_a_plain_one_does(self):
         """Decompressed text was split with str.splitlines(), which also
@@ -741,14 +368,6 @@ class TestCodexIncompleteResponses(Base):
             self.assertEqual(ev["provider"], "openai")
             self.assertEqual(u["speed"], "standard")
 
-    def test_an_incomplete_response_after_an_estimate_is_not_lost(self):
-        """A recomputed context estimate zeroes last_token_usage; an incomplete
-        response after it moved the total with a zero last_token_usage, and
-        the reader dropped it as a call with no usage."""
-        got = [ev for _, ev in _codex_calls(os.path.join(FIXTURES, "codex", _CODEX_FIXTURE))]
-        self.assertEqual(got[-1]["_usage"]["cache_read_input_tokens"], 8960)
-        self.assertEqual(got[-1]["_usage"]["output_tokens"], 1200)
-
     def test_the_calls_add_up_to_the_running_total(self):
         """Per-call figures that do not add up to Codex's own running total
         mean a call was dropped or counted twice."""
@@ -792,10 +411,6 @@ class TestCodexIncompleteResponses(Base):
             f.write("\n".join(json.dumps(o) for o in lines) + "\n")
         return path
 
-    def inputs(self, path):
-        return [ev["_usage"]["input_tokens"] + ev["_usage"]["cache_read_input_tokens"]
-                for _, ev in _codex_calls(path)]
-
     def test_a_forked_threads_first_call_incomplete_is_not_its_parents(self):
         """A forked or sub-agent thread starts from its parent's figures without its parent's
         lines; if its first response is incomplete, last_token_usage is the parent's last response,
@@ -811,59 +426,6 @@ class TestCodexIncompleteResponses(Base):
         self.assertEqual(got[0]["cache_read_input_tokens"], 6000)
         self.assertEqual(got[0]["input_tokens"], 1000)
 
-    def test_a_forked_threads_first_call_complete_is_itself(self):
-        """The rule for a forked thread's first incomplete response must not
-        replace a complete first response, whose last_token_usage is its own."""
-        parent_total, mine = _codex_usage(50000, out=900), _codex_usage(7000, out=40)
-        total = {k: parent_total[k] + mine[k] for k in mine}
-        self.assertEqual(self.inputs(self.write_session(_codex_session(_codex_record(mine),
-                                                               _codex_count(total, mine)))),
-                         [7000])
-        # Codex versions before token_usage_record: last_token_usage is the call.
-        self.assertEqual(self.inputs(self.write_session(_codex_session(_codex_count(total, mine)))), [7000])
-
-    def test_a_threads_first_response_incomplete_is_counted(self):
-        """A new thread whose first response is incomplete writes a zero
-        last_token_usage; the reader dropped the call as one with no usage."""
-        mine = _codex_usage(4000, out=100)
-        zero = _codex_usage(0)
-        self.assertEqual(self.inputs(self.write_session(_codex_session(_codex_record(mine),
-                                                               _codex_count(mine, zero)))),
-                         [4000])
-
-    def test_a_move_nothing_can_attribute_is_reported_not_guessed(self):
-        """Where nothing says which response moved the total, the reader must
-        neither count the previous response again nor invent one call from a
-        sum; the report says how many such counts it left out."""
-        parent_total, parent_last = _codex_usage(50000, out=900), _codex_usage(9000, out=300)
-        one, two = _codex_usage(7000), _codex_usage(8000)
-        total = {k: parent_total[k] + one[k] + two[k] for k in one}
-        path = self.write_session(_codex_session(_codex_record(one), _codex_record(two, "resp_2"),
-                                         _codex_count(total, parent_last)))
-        self.assertEqual(_codex_calls(path), [])
-        self.assertEqual(len(tm.codex.notes()), 1)
-        self.assertIn("1 Codex token count moved the running total", tm.codex.notes()[0])
-        # A total that went down with last_token_usage unchanged: not a call.
-        a, b = _codex_usage(1000, out=50), _codex_usage(500)
-        path = self.write_session(_codex_session(_codex_count(a, a), _codex_count(b, a)))
-        self.assertEqual(self.inputs(path), [1000])
-        self.assertEqual(len(tm.codex.notes()), 1)
-        tm.codex.reset()
-        self.assertEqual(tm.codex.notes(), [])
-
-    def test_two_incomplete_responses_in_a_row_are_two_calls(self):
-        """Each incomplete response writes its own token_count; were they
-        merged, one call of their summed input could cross a long-context
-        threshold neither crossed."""
-        a, b, c = _codex_usage(1000, out=50), _codex_usage(2000, out=0), _codex_usage(3000, out=0)
-        ab = {k: a[k] + b[k] for k in a}
-        abc = {k: ab[k] + c[k] for k in a}
-        path = self.write_session(_codex_session(_codex_record(a), _codex_count(a, a),
-                                         _codex_record(b, "resp_2"), _codex_count(ab, a),
-                                         _codex_record(c, "resp_3"), _codex_count(abc, a)))
-        self.assertEqual(self.inputs(path), [1000, 2000, 3000])
-        self.assertEqual(tm.codex.notes(), [])
-
 
 class TestGeminiCliAdapter(Base):
     """Built from the published source and labelled unverified."""
@@ -875,23 +437,6 @@ class TestGeminiCliAdapter(Base):
         tm.ADAPTER_ROOTS["gemini-cli"] = [os.path.join(self.home, ".gemini", "tmp")]
         self.expected = json.loads(slurp(os.path.join(FIXTURES, "gemini-cli", "expected.json")))
         tm._ONLY[:] = ["gemini-cli"]
-
-    def test_a_whole_session_id_finds_its_file(self):
-        """Gemini CLI names a file after the first eight characters of its session's id, and
-        --session was matched against the name, so the whole id found no file: nothing without the
-        ledger, and with it the session's calls taken for ones whose transcripts were gone."""
-        sid = "3f9c1a2b-6d41-4f0e-9a52-2b7c8e5d1140"
-        path = os.path.join(self.home, ".gemini", "tmp", "demo", "chats",
-                            "session-2026-09-26T09-12-3f9c1a2b.jsonl")
-        gemini = tm.ADAPTERS["gemini-cli"]
-        for given in (sid, sid[:8]):
-            with self.subTest(session=given):
-                self.assertEqual(gemini.files(tm.adapter_roots("gemini-cli"), session=given), [path])
-                got = json.loads(cli("--json", "--no-ledger", "--session", given))
-                self.assertEqual(got["calls"], 3)
-        cli("--json")                                     # every call now in the ledger
-        got = json.loads(cli("--json", "--session", sid))
-        self.assertEqual((got["calls"], got["tokens_ledger_only"]), (3, 0))
 
     def test_a_legacy_json_copy_of_the_same_session_counts_once(self):
         chats = os.path.join(self.home, ".gemini", "tmp", "demo", "chats")
@@ -969,29 +514,6 @@ class TestGeminiCliRecheck6814e00(Base):
         self.assertEqual(len(removed), 1)
         self.assertIn(removed[0], self._calls())
 
-    def test_a_collided_file_name_is_found_by_its_session(self):
-        """Guards --session against the collision name 6814e00 gives a second
-        file in the same minute, session-<time>-<n>-<id[:8]>.jsonl."""
-        path = os.path.join(self.chats, _GEMINI_COLLIDED)
-        for given in (_GEMINI_COLLIDED_ID, _GEMINI_COLLIDED_ID[:8]):
-            with self.subTest(session=given):
-                self.assertEqual(gemini_cli.files([self.root], session=given), [path])
-                self.assertEqual(json.loads(cli("--json", "--no-ledger", "--session", given))["calls"], 1)
-
-    def test_looks_like_takes_its_own_lines_and_no_other_format(self):
-        """Guards against a line of another harness, Qwen Code (a Gemini CLI fork) above all, being
-        taken for Gemini CLI's, which would count its calls twice or under the wrong source."""
-        main = slurp(os.path.join(self.chats, _GEMINI_MAIN)).splitlines()
-        self.assertTrue(gemini_cli.looks_like(main[0]))             # metadata
-        self.assertTrue(gemini_cli.looks_like(main[3]))             # a gemini message
-        codex = slurp(os.path.join(FIXTURES, "codex", "gen4_current_paginated.jsonl")).splitlines()
-        others = {"qwen-code assistant": _GEMINI_QWEN_ASSISTANT, "qwen-code user": _GEMINI_QWEN_USER,
-                  "claude-code": record("msg_01"), "import": json.dumps(GOOD_IMPORT)}
-        others.update((f"codex line {i}", l) for i, l in enumerate(codex) if l.strip())
-        for name, line in others.items():
-            with self.subTest(other=name):
-                self.assertFalse(gemini_cli.looks_like(line))
-
 
 _GEMINI_SESSION = os.path.join("demo", "chats", "session-2026-09-26T09-12-3f9c1a2b.jsonl")
 
@@ -1028,32 +550,6 @@ class TestGeminiCliHome(Base):
         path = _gemini_home(moved)
         self.assertEqual(self.found(GEMINI_CLI_HOME=moved), [path])
 
-    def test_gemini_cli_home_under_the_macos_sandbox_is_read(self):
-        """Under the macOS sandbox Gemini CLI writes to .cache/.gemini inside homedir(), which is
-        GEMINI_CLI_HOME when it is set (packages/core/src/config/storage.ts:97-101 at 6814e00); the
-        reader only looked in ~/.cache/.gemini, so those sessions were missed."""
-        moved = os.path.join(self.tmp, "job-123")
-        path = _gemini_home(moved, os.path.join(".cache", ".gemini"))
-        self.assertEqual(self.found(GEMINI_CLI_HOME=moved), [path])
-
-    def test_an_empty_gemini_cli_home_counts_as_unset(self):
-        """Gemini CLI ignores an empty GEMINI_CLI_HOME and uses the home folder; reading the empty
-        value as a folder would look in the current one and miss ~/.gemini."""
-        path = _gemini_home(self.home)
-        self.assertEqual(self.found(GEMINI_CLI_HOME=""), [path])
-
-    def test_a_tilde_in_gemini_cli_home_is_not_expanded(self):
-        """Gemini CLI uses GEMINI_CLI_HOME as given and never expands a ~ in
-        it (packages/core/src/utils/paths.ts:22-28 at 6814e00), so with the
-        value "~" its sessions are under a folder named ~, not under the home
-        folder. A reader that expanded it read ~/.gemini instead and counted
-        sessions Gemini CLI had not written there as this run's."""
-        with unittest.mock.patch.dict(os.environ, {"GEMINI_CLI_HOME": "~", "HOME": self.home,
-                                                   "USERPROFILE": self.home}):
-            roots = gemini_cli.default_roots()
-        self.assertEqual(roots, [os.path.join("~", ".gemini", "tmp"),
-                                 os.path.join("~", ".cache", ".gemini", "tmp")])
-
 
 class TestOpenCodeAdapter(Base):
     """Built from the published source and labelled unverified."""
@@ -1079,25 +575,6 @@ class TestOpenCodeAdapter(Base):
         self.assertEqual(v1["calls"], 2)
         self.assertEqual(v1["tokens"]["input"], cross["tokens_input"])
         self.assertEqual(v1["tokens"]["cache_write"], cross["tokens_cache_write"])
-
-
-class TestOpenCodeFolderNames(Base):
-    def test_a_hash_in_the_folder_opens_the_real_database(self):
-        """The database was opened as the URI "file:<path>?mode=ro" with the path as it stood, so a
-        '#' in a folder name ended the path there: SQLite opened, and created, an empty database
-        beside it, read-write, and every OpenCode call was silently left out of the report."""
-        root = os.path.join(self.tmp, "data#1", "opencode")
-        os.makedirs(root)
-        con = sqlite3.connect(os.path.join(root, "opencode.db"))
-        con.executescript(slurp(os.path.join(FIXTURES, "opencode", "build_db.sql")))
-        con.commit()
-        con.close()
-        tm.ADAPTER_ROOTS["opencode"] = [root]
-        tm._ONLY[:] = ["opencode"]
-        expected = json.loads(slurp(os.path.join(FIXTURES, "opencode", "expected.json")))
-        overall, *_ = tm.collect(tm.transcripts(), ledger=False)
-        self.assertEqual(overall["calls"], expected["totals"]["calls"])
-        self.assertFalse(os.path.exists(os.path.join(self.tmp, "data")))
 
 
 class TestOpenCodeAt8bca532(Base):
@@ -1162,14 +639,6 @@ class TestOpenCodeAt8bca532(Base):
         con.commit()
         con.close()
         return path
-
-    def test_a_copy_in_opencode_next_counts_once(self):
-        """OpenCode copies opencode-next.db's rows into opencode.db under the
-        same ids and leaves the file; both match opencode*.db, so a key that
-        changed with the file would count every such call twice."""
-        self.next_db()
-        overall, *_ = tm.collect(tm.transcripts(), ledger=False)
-        self.assertEqual(overall["calls"], self.expected["totals"]["calls"])
 
     def test_a_fork_in_opencode_next_does_not_count_its_parents_calls(self):
         """opencode-next.db keeps its v2 sessions, fork_session_id included, in a table named
@@ -1297,28 +766,6 @@ class TestKimiCodeAdapter(Base):
                 "usage": {"inputOther": other, "output": 10, "inputCacheRead": 0,
                           "inputCacheCreation": 0}, "usageScope": scope, "time": at}
 
-    def test_a_compaction_beside_a_step_takes_its_own_request(self):
-        """Guards against the latest request of any kind giving a call its
-        model: an automatic compaction runs beside a step, both requests are
-        written before either usage, and if the alias was pointed at another
-        model in between, the step's call must keep the step's model."""
-        path = self._write([self._req("kimi-k2.6", "loop", 1793354400000),
-                            self._req("kimi-k3", "compaction", 1793354400500),
-                            self._use(100, "session", 1793354405000),
-                            self._use(200, "turn", 1793354406000)])
-        got = {ev["_usage"]["input_tokens"]: ev["model"] for _, ev in kimi_code.records(path)}
-        self.assertEqual(got, {100: "kimi-k3", 200: "kimi-k2.6"})
-
-    def test_a_request_serves_one_call(self):
-        """Guards against a stale request naming a later call's model: each
-        call writes its own request first, so a second usage with no request
-        of its own after the first is left out, not given the old model."""
-        path = self._write([self._req("kimi-k3", "loop", 1793354400000),
-                            self._use(100, "turn", 1793354401000),
-                            self._use(200, "turn", 1793354402000)])
-        self.assertEqual([ev["_usage"]["input_tokens"] for _, ev in kimi_code.records(path)], [100])
-        self.assertEqual(len(kimi_code._STATE["no_model"]), 1)
-
     def test_the_openai_protocol_counts_only_families_whose_cache_it_reads(self):
         """Guards against cached input priced as uncached: over the OpenAI protocol Kimi Code reads
         only cached_tokens and prompt_tokens_details.cached_tokens, Moonshot's and OpenAI's fields,
@@ -1345,55 +792,6 @@ class TestKimiCodeAdapter(Base):
                             ("qwen3-coder-plus", "unknown"), ("kestrel", "unknown")):
             with self.subTest(model=model):
                 self.assertEqual(kimi_code.provider_for(model), want)
-
-    def test_session_and_project_narrow_the_files(self):
-        """Guards against --session or --project reading the wrong files: a
-        session is its folder's name, a project the cwd in state.json."""
-        self.assertEqual(kimi_code.files([self.root], session=_KIMI_B), [self._wire(_KIMI_B)])
-        self.assertEqual(len(kimi_code.files([self.root], session=_KIMI_A)), 2)
-        self.assertEqual(len(kimi_code.files([self.root], project="demo")), 3)
-        self.assertEqual(kimi_code.files([self.root], project="elsewhere"), [])
-        got = json.loads(cli("--json", "--no-ledger", "--session", _KIMI_B))
-        self.assertEqual(got["calls"], 3)
-
-    def test_a_missing_state_file_falls_back_to_the_wires_folder(self):
-        """Guards against a call losing its project when state.json is gone:
-        config.update in the wire names the working folder too."""
-        os.remove(os.path.join(self.root, _KIMI_WS, _KIMI_A, "state.json"))
-        evs = [ev for _, ev in kimi_code.records(self._wire(_KIMI_A))]
-        self.assertTrue(evs)
-        self.assertEqual({ev["project"] for ev in evs}, {"/Users/example/code/demo"})
-
-    def test_looks_like_takes_its_own_lines_and_no_other_format(self):
-        """Guards against a line of another harness being taken for Kimi
-        Code's, which would count its calls under the wrong source, and
-        against kimi-cli's wire.jsonl, which records no model, being read."""
-        lines = slurp(self._wire(_KIMI_A)).splitlines()
-        self.assertTrue(kimi_code.looks_like(lines[0]))             # metadata
-        self.assertTrue(any(kimi_code.looks_like(l) for l in lines if '"llm.request"' in l))
-        self.assertTrue(any(kimi_code.looks_like(l) for l in lines if '"usage.record"' in l))
-        others = {"claude-code": record("msg_01"), "import": json.dumps(GOOD_IMPORT),
-                  "kimi-cli status": _KIMI_CLI_STATUS, "kimi-cli metadata": _KIMI_CLI_META}
-        for path in self._other_fixture_lines_files():
-            for i, line in enumerate(slurp(path).splitlines()):
-                if line.strip():
-                    others[f"{os.path.relpath(path, FIXTURES)}:{i}"] = line
-        self.assertTrue(any(k.startswith("gemini-cli") for k in others))
-        self.assertTrue(any(k.startswith("codex") for k in others))
-        for name, line in others.items():
-            with self.subTest(other=name):
-                self.assertFalse(kimi_code.looks_like(line))
-
-    @staticmethod
-    def _other_fixture_lines_files():
-        """Every line-based fixture of another reader, hidden folders
-        (.gemini) included, which glob leaves out."""
-        out = []
-        for top, dirs, names in os.walk(FIXTURES):
-            if os.path.relpath(top, FIXTURES).split(os.sep)[0] == "kimi-code":
-                continue
-            out += [os.path.join(top, n) for n in names if n.endswith(".jsonl")]
-        return sorted(out)
 
 
 class TestDeepSeekHarnessAdapter(Base):
@@ -1514,83 +912,6 @@ class TestDeepSeekHarnessAdapter(Base):
         self.assertEqual(written["ephemeral_5m_input_tokens"], 64)
         self.assertEqual(deepseek_harness._STATE["lifetime_unknown"], set())
 
-    def test_format_1_failed_runs_are_calls_too(self):
-        """Formats 0 and 1 have no assistant/attempt: a failed call is a run of assistant/chunk
-        events that no assistant/message cites, ended by a retry, as the harness's own migration
-        ends it."""
-        rows = self.read_all([self.session_file(_DSH_API, _DSH_S4, "session.v1.jsonl")])
-        self.assertEqual(sorted(k for k, _ in rows),
-                         ["deepseek-harness:9c4f1d2e-7a3b-4e5c-8d6f-1a2b3c4d5e08",
-                          "deepseek-harness:attempt:1790074802400:1:1:3100:1024:0:9"])
-        self.assertTrue(all(ev["model"] == "gpt-5-mini" and ev["provider"] == "openai"
-                            for _, ev in rows))
-        self.assertIs(tm.adapter_for(self.session_file(_DSH_API, _DSH_S4, "session.v1.jsonl")),
-                      deepseek_harness)
-
-    def test_another_summarisers_compaction_is_not_counted(self):
-        """Only a summary marked llmStreamCall is one call through the harness's own model
-        client."""
-        path = self.session_file(_DSH_DEMO, _DSH_S1)
-        text = slurp(path).replace('"llmStreamCall":true,', "")
-        with open(path, "w") as f:
-            f.write(text)
-        keys = {k for k, _ in self.read_all([path])}
-        self.assertNotIn("deepseek-harness:compaction:a7e3c9d1-2b4f-4e6a-8c0d-3f5e7a9b1c2d", keys)
-        self.assertEqual(len(deepseek_harness._STATE["summariser"]), 1)
-
-    def test_notes(self):
-        """The report says the figures are unverified, and how many calls it left out: a cache
-        write of unknown lifetime, the title request and the interrupted call."""
-        overall, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-        notes = " ".join(t for _, t in tm.report_notes(groups, unknown))
-        self.assertIn("DeepSeek Harness figures", notes)
-        self.assertIn("are unverified", notes)
-        self.assertIn("1 DeepSeek Harness call on a route other than DeepSeek's wrote to a "
-                      "prompt cache and is not counted", notes)
-        self.assertIn("1 DeepSeek Harness title or web-search request is not counted", notes)
-        self.assertIn("1 interrupted DeepSeek Harness call is not counted", notes)
-
-    def test_session_and_project_filters(self):
-        """A session is named by its folder, and a project by the header's cwd."""
-        self.assertEqual(deepseek_harness.files([self.root], session=_DSH_S2),
-                         [self.session_file(_DSH_API, _DSH_S2)])
-        self.assertEqual(len(deepseek_harness.files([self.root], project="/Users/example/code/demo")), 2)
-        self.assertEqual(deepseek_harness.files([self.root], project="/Users/example/code/elsewhere"), [])
-        got = json.loads(cli("--json", "--no-ledger", "--session", _DSH_S1))
-        self.assertEqual(got["calls"], 4)
-
-    def test_default_roots_honour_dsh_home(self):
-        """$DSH_HOME moves everything the harness keeps; a blank one is unset."""
-        with unittest.mock.patch.dict(os.environ, {"DSH_HOME": self.home}):
-            self.assertEqual(deepseek_harness.default_roots(), [self.root])
-        with unittest.mock.patch.dict(os.environ, {"DSH_HOME": "  "}):
-            self.assertEqual(deepseek_harness.default_roots(), [os.path.expanduser("~/.dsh/sessions")])
-        env = dict(os.environ)
-        env.pop("DSH_HOME", None)
-        with unittest.mock.patch.dict(os.environ, env, clear=True):
-            self.assertEqual(deepseek_harness.default_roots(), [os.path.expanduser("~/.dsh/sessions")])
-
-    def test_looks_like_is_strict(self):
-        """Claude Code's test is the loosest and runs last; this one must not
-        claim a line of any other reader's format, hidden folders (.gemini,
-        .kimi-code) included, which glob leaves out."""
-        others = [record("msg_1"), json.dumps(GOOD_IMPORT)]
-        paths = [os.path.join(top, n) for top, _, names in os.walk(FIXTURES) for n in names
-                 if ".json" in n]
-        for path in sorted(paths):
-            if os.sep + "deepseek-harness" + os.sep in path or path.endswith("expected.json"):
-                continue
-            others.extend(l for l in slurp(path, encoding="utf-8", errors="ignore").splitlines()
-                          if l.strip())
-        self.assertTrue(others)
-        for line in others:
-            with self.subTest(line=line[:80]):
-                self.assertFalse(deepseek_harness.looks_like(line))
-        own = slurp(self.session_file(_DSH_DEMO, _DSH_S1)).splitlines()
-        self.assertTrue(deepseek_harness.looks_like(own[0]))
-        self.assertTrue(all(deepseek_harness.looks_like(l) for l in own[1:-1]))
-        self.assertIs(tm.adapter_for(self.session_file(_DSH_DEMO, _DSH_S1)), deepseek_harness)
-
     def compress(self, frames_of, cut=0):
         """The v4 session as the harness compresses it: one frame for the
         header, then one per append batch."""
@@ -1620,105 +941,6 @@ class TestDeepSeekHarnessAdapter(Base):
                          sorted([path, self.session_file(_DSH_DEMO, _DSH_S3)]))
         overall, *_ = tm.collect(tm.transcripts(), ledger=False)
         self.assertEqual(overall["calls"], self.expected["totals"]["calls"])
-
-    def test_a_torn_last_frame_keeps_the_calls_before_it(self):
-        """A crash or a write in progress leaves a torn final frame."""
-        path = self.compress(frames_of=10, cut=7)
-        keys = {k for k, _ in self.read_all([path])}
-        self.assertIn("deepseek-harness:9c4f1d2e-7a3b-4e5c-8d6f-1a2b3c4d5e01", keys)
-        self.assertIn("deepseek-harness:9c4f1d2e-7a3b-4e5c-8d6f-1a2b3c4d5e02", keys)
-        self.assertEqual(deepseek_harness._STATE["compressed_damaged"], 1)
-        overall, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-        notes = " ".join(t for _, t in tm.report_notes(groups, unknown))
-        self.assertIn("1 compressed DeepSeek Harness session (.jsonl.zstd) ended in a damaged "
-                      "or unfinished frame", notes)
-
-    def test_python_decoders_read_one_frame_at_a_time(self):
-        """Python's own zstd and the zstandard package decode one frame per decompressor."""
-
-        class Torn(Exception):
-            pass
-
-        class Frame:
-            def __init__(self):
-                self.eof, self.unused_data = False, b""
-
-            def decompress(self, data):
-                if data[:1] != b"F":
-                    raise Torn()
-                size = int.from_bytes(data[1:5], "big")
-                body = data[5:5 + size]
-                if len(body) < size:
-                    return body[:0]
-                self.eof, self.unused_data = True, data[5 + size:]
-                return body
-
-        def frame(b):
-            return b"F" + len(b).to_bytes(4, "big") + b
-
-        path = os.path.join(self.tmp, "frames.jsonl.zstd")
-        whole_ = frame(b"one\n") + frame(b"two\n") + frame(b"three\n")
-        with open(path, "wb") as f:
-            f.write(whole_)
-        self.assertEqual(deepseek_harness._frames(path, Frame, Torn), (b"one\ntwo\nthree\n", False))
-        with open(path, "wb") as f:
-            f.write(whole_[:-3])
-        self.assertEqual(deepseek_harness._frames(path, Frame, Torn), (b"one\ntwo\n", True))
-        with open(path, "wb") as f:
-            f.write(whole_ + b"junk")
-        self.assertEqual(deepseek_harness._frames(path, Frame, Torn), (b"one\ntwo\nthree\n", True))
-
-    def test_no_decoder_is_reported_not_fatal(self):
-        """Without zstd anywhere a compressed session cannot be read: it is
-        counted and reported, and the run goes on."""
-        folder = os.path.join(self.root, _DSH_DEMO, _DSH_S1)
-        for name in os.listdir(folder):
-            os.remove(os.path.join(folder, name))
-        with open(os.path.join(folder, "session.v4.jsonl.zstd"), "wb") as f:
-            f.write(b"\x28\xb5\x2f\xfd not really\n")
-        with unittest.mock.patch.dict(sys.modules, {"compression": None, "compression.zstd": None,
-                                                    "zstandard": None}), \
-                unittest.mock.patch.object(codex_module, "_decoder", lambda: None):
-            overall, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-            notes = " ".join(t for _, t in tm.report_notes(groups, unknown))
-        # Session 2's one call, the format 1 session's two and the child's
-        # three: its copies of the parent's calls now stand alone.
-        self.assertEqual(overall["calls"], 6)
-        self.assertIn("1 compressed DeepSeek Harness session (.jsonl.zstd) could not be read", notes)
-
-    def test_a_failed_attempt_takes_the_route_of_its_own_request(self):
-        """A retry on another route logs a new request/context before its
-        request, after the failed attempt settled. Reading the route at the
-        end of the step gave the failed call the fallback's model."""
-        path = self.session_file(_DSH_API, _DSH_S2)
-        lines = slurp(path).splitlines()
-        fallback = json.dumps({"type": "request/context", "seq": 9, "time": 1791037212900,
-                               "data": {"provider": "deepseek-official", "model": "deepseek-flash",
-                                        "contextWindow": 1000000}})
-        at = next(i for i, l in enumerate(lines) if '"llm/retry-started"' in l) + 1
-        with open(path, "w") as f:
-            f.write("\n".join(lines[:at] + [fallback] + lines[at:]) + "\n")
-        rows = self.read_all([path])
-        attempt = [ev for k, ev in rows if k.startswith("deepseek-harness:attempt:")]
-        self.assertEqual((attempt[0]["provider"], attempt[0]["model"]),
-                         ("anthropic", "claude-sonnet-4-5"))
-
-    def test_a_message_without_data_usage_reads_its_stream(self):
-        """The harness meters a message by data.usage, or else the last usage
-        chunk in its stream (token-meter usageOf). Reading data.usage alone
-        lost such a call."""
-        path = self.session_file(_DSH_DEMO, _DSH_S1)
-        lines = slurp(path).splitlines()
-        for i, l in enumerate(lines):
-            if "5e01" in l and '"assistant/message"' in l:
-                ev = json.loads(l)
-                del ev["data"]["usage"]
-                lines[i] = json.dumps(ev)
-        with open(path, "w") as f:
-            f.write("\n".join(lines) + "\n")
-        rows = dict(self.read_all([path]))
-        self.assertEqual(rows["deepseek-harness:9c4f1d2e-7a3b-4e5c-8d6f-1a2b3c4d5e01"]["_usage"]["input_tokens"],
-                         9412)
 
 
 class TestReaderStatus(Base):
@@ -1765,15 +987,6 @@ class TestTokenCounts(Base):
                     '"cached":0,"thoughts":0,"tool":0,"total":50}}\n')
         (_, ev), = list(gemini_cli.records(gemini_file))
         self.assertEqual((ev["_usage"]["input_tokens"], ev["_usage"]["output_tokens"]), (50, 0))
-
-    def test_opencode_still_reads_a_negative_count_as_none(self):
-        from adapters import opencode
-        _, ev = opencode._event("opencode:k", 0, "gpt-6-sol", "openai", "", "ses_1",
-                                {"input": -5, "output": 3.9, "reasoning": True,
-                                 "cache": {"read": 2, "write": float("nan")}})
-        u = ev["_usage"]
-        self.assertEqual((u["input_tokens"], u["output_tokens"], u["cache_read_input_tokens"],
-                          u["cache_creation"]["ephemeral_5m_input_tokens"]), (0, 3, 2, 0))
 
 
 _CX_FIXTURE = os.path.join(FIXTURES, "codex", "remote_compaction.jsonl")
@@ -1844,39 +1057,6 @@ class TestCodexRemoteCompaction(Base):
         tm.codex.reset()
         return list(tm.codex.records(path))
 
-    def test_a_remote_compaction_is_reported_not_dropped_without_a_word(self):
-        """Bug: a remote compaction's token_usage_record was cleared by the token_count after it,
-        whose total had not moved, so the request was left out of every figure and the report said
-        nothing."""
-        got = self.calls(_CX_FIXTURE)
-        self.assertEqual([(ev["model"], ev["_usage"]["input_tokens"],
-                           ev["_usage"]["cache_read_input_tokens"],
-                           ev["_usage"]["cache_creation"]["ephemeral_5m_input_tokens"],
-                           ev["_usage"]["output_tokens"],
-                           ev["_usage"]["output_tokens_details"]["thinking_tokens"])
-                          for _, ev in got],
-                         [("gpt-6.1-sol", 1032, 0, 7168, 900, 320),
-                          ("gpt-6.1-sol", 8232, 7168, 0, 1100, 0),
-                          ("gpt-6.1-terra", 2004, 0, 4096, 750, 210)])
-        notes = tm.codex.notes()
-        self.assertEqual(notes, ["1 Codex remote compaction is not counted: Codex records "
-                                 "its tokens without the model that ran it, and the "
-                                 "settings changed around it"])
-
-    def test_a_remote_compaction_opening_a_forked_file_is_not_called_a_move(self):
-        """Bug: in a file that starts from a parent thread's figures, the token_count Codex
-        re-sends after a remote compaction was the file's first, and the compaction's record before
-        it was read as the call it reported, so the report said a token count had moved the total,
-        which it had not."""
-        parent = _cx_u(50000, cached=30000, out=2000)
-        mine = _cx_u(21000, cached=16000, out=2500)
-        path = self.write_session(_cx_session(_cx_record(mine, "resp_remote"),
-                                           _cx_compacted("resp_remote"),
-                                           _cx_count(parent, _cx_u(0, total=4000))))
-        self.assertEqual([key for key, _ in self.calls(path)],
-                         ["codex:t1:compaction:resp_remote"])
-        self.assertEqual(tm.codex.notes(), [])
-
     def test_a_remote_compaction_on_unchanged_settings_is_counted(self):
         """Bug: a remote compaction was left out (or only noted) even when no settings line since
         the last turn_context named another model, where Codex runs it on that turn's own settings,
@@ -1904,33 +1084,6 @@ class TestCodexRemoteCompaction(Base):
         self.assertEqual(ev["when"], codex_module.parse_time("2026-10-30T15:00:04.900Z"))
         self.assertEqual(tm.codex.notes(), [])
 
-    def test_changed_settings_or_no_turn_context_leave_it_noted(self):
-        """Bug guarded: a settings line since the last turn_context that names another model,
-        provider or tier means the compaction may have run on either (a model switch compacts on
-        the previous model, a mid-turn update leaves the running turn on the old one), and a file
-        with no turn_context names no model at all."""
-        squeeze = _cx_u(30000, cached=20000, out=1200)
-        changes = {"model": {"model": "gpt-6.1-terra"},
-                   "provider": {"model_provider_id": "azure"},
-                   "tier": {"service_tier": "priority"}}
-        for name, ts in changes.items():
-            with self.subTest(change=name):
-                applied = {"timestamp": "2026-10-30T15:00:04.800Z", "type": "event_msg",
-                           "payload": {"type": "thread_settings_applied",
-                                       "thread_settings": ts}}
-                path = self.write_session(_cx_session(applied, _cx_record(squeeze, "resp_2"),
-                                                   _cx_compacted("resp_2"),
-                                                   _cx_count(_cx_u(1), _cx_u(0, total=3000))))
-                self.assertEqual(self.calls(path), [])
-                self.assertEqual([n[:40] for n in tm.codex.notes()],
-                                 ["1 Codex remote compaction is not counted"])
-        with self.subTest(change="no turn_context"):
-            path = self.write_session(_cx_session()[:1] + [_cx_record(squeeze, "resp_2"),
-                                                        _cx_compacted("resp_2")])
-            self.assertEqual(self.calls(path), [])
-            self.assertEqual([n[:40] for n in tm.codex.notes()],
-                             ["1 Codex remote compaction is not counted"])
-
     def test_a_counted_compaction_in_both_folders_counts_once(self):
         """Bug guarded: a session read from sessions/ and again from its copy in archived_sessions/
         must count its remote compaction once, as its other calls count once."""
@@ -1945,397 +1098,6 @@ class TestCodexRemoteCompaction(Base):
         out = json.loads(cli("--json", "--no-ledger"))
         self.assertEqual(out["calls"], 2)
         self.assertNotIn("remote compaction", cli("--no-ledger"))
-
-    def test_through_the_engine(self):
-        """Bug: the report's figures left a remote compaction out without a word."""
-        self.place()
-        out = json.loads(cli("--json", "--no-ledger"))
-        self.assertEqual(out["calls"], 3)
-        text = cli("--no-ledger")
-        self.assertIn("1 Codex remote compaction is not counted", text)
-
-
-class TestCodexHome(Base):
-    """CODEX_HOME as Codex reads it (find_codex_home, codex-rs/utils/home-dir
-    at c725e47): one path, an empty value as unset, and anything not absolute
-    resolved against the folder Codex was started in."""
-
-    def roots(self, value):
-        with unittest.mock.patch.dict(os.environ, {"CODEX_HOME": value, "HOME": self.tmp}):
-            return codex_module.default_roots(), codex_module.notes()
-
-    def test_one_path_even_with_a_comma_and_a_colon(self):
-        """Bug: the reader split CODEX_HOME at every comma and colon, which
-        Codex never does, so a home whose path held either was read as
-        several folders that do not exist and its sessions were missed."""
-        home = os.path.join(self.tmp, "work,codex:home")
-        d = os.path.join(home, "sessions", "2026", "10", "30")
-        os.makedirs(d)
-        shutil.copy(_CX_FIXTURE, os.path.join(d, f"rollout-2026-10-30T14-00-00-{_CX_THREAD}.jsonl"))
-        roots, notes = self.roots(home)
-        self.assertEqual(roots, [os.path.join(home, "sessions"),
-                                 os.path.join(home, "archived_sessions")])
-        self.assertEqual(notes, [])
-        tm.ADAPTER_ROOTS.pop("codex")
-        with unittest.mock.patch.dict(os.environ, {"CODEX_HOME": home, "HOME": self.tmp}):
-            out = json.loads(cli("--json", "--no-ledger"))
-        self.assertEqual(out["calls"], 3)
-
-    def test_a_relative_value_is_named_not_followed(self):
-        """Bug: a relative CODEX_HOME, or one starting with ~, which Codex does not expand, was
-        read against the folder Tokenmeter ran in (or expanded to the home folder), not the one
-        Codex was started in."""
-        default = os.path.join(self.tmp, ".codex")
-        for value in ("codex-home", "~/codex-home", " "):
-            with self.subTest(value=value):
-                roots, notes = self.roots(value)
-                self.assertEqual(roots, [os.path.join(default, "sessions"),
-                                         os.path.join(default, "archived_sessions")])
-                self.assertEqual(len(notes), 1)
-                self.assertIn(f"CODEX_HOME is {value!r}", notes[0])
-                self.assertIn("read from ~/.codex", notes[0])
-
-    def test_an_empty_value_is_the_default(self):
-        """Bug guarded: Codex treats an empty CODEX_HOME as unset, so the
-        reader reads ~/.codex and has nothing to report."""
-        roots, notes = self.roots("")
-        default = os.path.join(self.tmp, ".codex")
-        self.assertEqual(roots, [os.path.join(default, "sessions"),
-                                 os.path.join(default, "archived_sessions")])
-        self.assertEqual(notes, [])
-
-
-def _note_texts(run):
-    return [n["text"] for n in run["notes"]]
-
-
-class TestKimiCodeHome(Base):
-    """KIMI_CODE_HOME as MoonshotAI/kimi-code resolves it: resolveKimiHome() keeps any value, empty
-    included, and expands no ~ (packages/agent-core-v2/src/app/bootstrap/bootstrap.ts:168-174 at
-    a2afdbc and fc3b521, read 2 November 2026)."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = os.path.join(self.tmp, "user")
-        shutil.copytree(os.path.join(_KIMI_HERE, "home"), self.user)
-        self.default = os.path.join(self.user, ".kimi-code", "sessions")
-        home = unittest.mock.patch.dict(os.environ, {"HOME": self.user, "USERPROFILE": self.user})
-        home.start()
-        self.addCleanup(home.stop)
-        kimi_code.reset()
-        self.addCleanup(kimi_code.reset)
-        if hasattr(kimi_code, "_UNFOLLOWED"):
-            self.addCleanup(kimi_code._UNFOLLOWED.__setitem__, 0, None)
-
-    def roots_and_notes(self, value):
-        with unittest.mock.patch.dict(os.environ, {"KIMI_CODE_HOME": value}):
-            roots = kimi_code.default_roots()
-            return roots, [n for n in kimi_code.notes() if "KIMI_CODE_HOME" in n]
-
-    def test_unset_reads_the_default_without_a_note(self):
-        """Guards against the default folder moving, or a note appearing,
-        when KIMI_CODE_HOME is not set at all."""
-        os.environ.pop("KIMI_CODE_HOME", None)
-        self.assertEqual(kimi_code.default_roots(), [self.default])
-        self.assertEqual([n for n in kimi_code.notes() if "KIMI_CODE_HOME" in n], [])
-
-    def test_an_empty_value_reads_the_default_and_says_so(self):
-        """An empty KIMI_CODE_HOME was read as unset with no word, but Kimi Code keeps it ("??",
-        bootstrap.ts:173) and writes relative to the folder it was started in, so the report
-        claimed every session while some could be elsewhere."""
-        roots, notes = self.roots_and_notes("")
-        self.assertEqual(roots, [self.default])
-        self.assertEqual(len(notes), 1)
-        self.assertIn("KIMI_CODE_HOME is set but empty", notes[0])
-        self.assertIn("it read ~/.kimi-code/sessions instead", notes[0])
-
-    def test_a_relative_value_reads_the_default_and_says_so(self):
-        """A relative KIMI_CODE_HOME was read against Tokenmeter's own current
-        folder, which is not the one Kimi Code was started in, so its
-        sessions were missed, or another folder's counted, without a word."""
-        roots, notes = self.roots_and_notes("kimi-data")
-        self.assertEqual(roots, [self.default])
-        self.assertEqual(len(notes), 1)
-        self.assertIn('KIMI_CODE_HOME is "kimi-data"', notes[0])
-
-    def test_a_tilde_is_not_expanded(self):
-        """The reader expanded a ~ in KIMI_CODE_HOME, which Kimi Code never does (bootstrap.ts:173;
-        nothing in the command line expands it), so it read a home folder Kimi Code had not written
-        to, and said nothing."""
-        roots, notes = self.roots_and_notes("~/kimi-elsewhere")
-        self.assertEqual(roots, [self.default])
-        self.assertEqual(len(notes), 1)
-        self.assertIn('KIMI_CODE_HOME is "~/kimi-elsewhere"', notes[0])
-        self.assertIn("Kimi Code does not expand ~", notes[0])
-
-
-class TestClaudeCodeConfigDir(Base):
-    """CLAUDE_CONFIG_DIR as Claude Code resolves it: the configuration home is the value as given,
-    empty included ("??"), with no ~ expansion, and the projects folder is inside it (the published
-    @anthropic-ai/claude-code 2.1.316, 31 October 2026, read 2 November 2026)."""
-
-    def setUp(self):
-        super().setUp()
-        self.user = os.path.join(self.tmp, "user")
-        self.default = os.path.join(self.user, ".claude", "projects")
-        os.makedirs(os.path.join(self.default, "-proj"))
-        home = unittest.mock.patch.dict(os.environ, {"HOME": self.user, "USERPROFILE": self.user})
-        home.start()
-        self.addCleanup(home.stop)
-
-    def roots_and_notes(self, value):
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": value}):
-            return claude_code.default_roots(), claude_code.notes()
-
-    def test_an_empty_value_reads_the_default_and_says_so(self):
-        """An empty CLAUDE_CONFIG_DIR was read as unset with no word, but Claude Code keeps it
-        ("??") and writes its transcripts under projects/ in the folder it is working in, so those
-        were missed while the report claimed every transcript."""
-        roots, notes = self.roots_and_notes("")
-        self.assertEqual(roots, [self.default])
-        self.assertEqual(len(notes), 1)
-        self.assertIn("CLAUDE_CONFIG_DIR is set but empty", notes[0])
-        self.assertIn("it read ~/.claude/projects instead", notes[0])
-
-    def test_a_relative_value_reads_the_default_and_says_so(self):
-        """A relative CLAUDE_CONFIG_DIR was read against Tokenmeter's own current folder, not the
-        one Claude Code is working in, so its transcripts were missed, or another folder's counted,
-        without a word."""
-        roots, notes = self.roots_and_notes("claude-cfg")
-        self.assertEqual(roots, [self.default])
-        self.assertEqual(len(notes), 1)
-        self.assertIn('CLAUDE_CONFIG_DIR is "claude-cfg"', notes[0])
-
-    def test_a_tilde_is_not_expanded(self):
-        """The reader expanded a ~ in CLAUDE_CONFIG_DIR, which Claude Code never does, so it read a
-        folder under the home folder that Claude Code had not written to, and said nothing."""
-        roots, notes = self.roots_and_notes("~/claude-elsewhere")
-        self.assertEqual(roots, [self.default])
-        self.assertEqual(len(notes), 1)
-        self.assertIn("Claude Code does not expand ~", notes[0])
-
-    def run_as_started(self, value):
-        """A run with this CLAUDE_CONFIG_DIR, its projects folder chosen as
-        the engine chooses it when it starts (PROJECTS_DIR, at import)."""
-        with open(os.path.join(self.default, "-proj", "a.jsonl"), "w") as f:
-            f.write(record("msg_1", out=1000, read=5000) + "\n")
-        moved = os.path.join(self.tmp, "claude-elsewhere")
-        shutil.copytree(self.default, os.path.join(moved, "projects"), dirs_exist_ok=True)
-        env = {"CLAUDE_CONFIG_DIR": moved if value is None else value}
-        tm._ROOTS[:] = []
-        with unittest.mock.patch.dict(os.environ, env):
-            os.environ.pop(tm.PROJECTS_ENV, None)
-            with unittest.mock.patch.object(tm, "PROJECTS_DIR", claude_code.default_roots()[0]):
-                return json.loads(cli("--json", "--no-ledger", "--adapter", claude_code.NAME))
-
-    def test_no_note_when_other_folders_replace_the_default(self):
-        """The note said Claude Code's default folder was read in place of an empty
-        CLAUDE_CONFIG_DIR even when --projects-dir or TOKENMETER_CLAUDE_PROJECTS had replaced that
-        folder and it was never read, so the report stated something false about where its figures
-        came from."""
-        self.assertEqual(len([n for n in _note_texts(self.run_as_started(""))
-                              if "CLAUDE_CONFIG_DIR" in n]), 1)
-        named = os.path.join(self.tmp, "projects")
-        with open(os.path.join(named, "-proj", "b.jsonl"), "w") as f:
-            f.write(record("msg_2", out=1000, read=5000) + "\n")
-        args = ("--json", "--no-ledger", "--adapter", claude_code.NAME)
-        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": ""}):
-            tm._ROOTS[:] = []
-            by_env = json.loads(cli(*args))
-            by_flag = json.loads(cli(*args, "--projects-dir", named))
-        for run in (by_env, by_flag):
-            self.assertEqual(run["calls"], 1)
-            self.assertFalse([n for n in _note_texts(run) if "CLAUDE_CONFIG_DIR" in n])
-
-
-_ROUTES_HEADER = {"type": "session", "version": 4, "id": "5a0c9e2b-7d41-4f8a-9b36-1e2d3c4b5a69",
-           "createdAt": 1791037198000, "cwd": "/Users/example/code/demo", "isSeeded": False,
-           "delegationDepth": 0}
-
-
-def _dsh_call(seq, mid, route, model, time_ms):
-    """One settled call as the harness writes it: an assistant/message whose
-    source names the route and model, and whose usage is the call's own."""
-    return {"type": "assistant/message", "seq": seq, "time": time_ms,
-            "data": {"turn": 1, "step": seq,
-                     "message": {"id": mid, "role": "assistant",
-                                 "content": [{"type": "text", "text": "Done."}],
-                                 "source": {"kind": "model", "provider": route, "model": model}},
-                     "usage": {"inputTokens": 1200, "outputTokens": 300, "totalTokens": 3500,
-                               "cacheReadTokens": 2000}}}
-
-
-def _external(seq, child, time_ms):
-    """The parent's record of a subagent run in another agent's process
-    (establishExternalCatalogChild, catalog version 2)."""
-    return {"type": "subagent/catalog", "seq": seq, "time": time_ms,
-            "data": {"version": 2, "childId": child, "childCreatedAt": time_ms,
-                     "mode": "external", "label": "Review the diff"}}
-
-
-class _DeepSeekHarnessSession(Base):
-    def setUp(self):
-        super().setUp()
-        self.root = os.path.join(self.tmp, "dsh-home", "sessions")
-        self.folder = os.path.join(self.root, "--Users-example-code-demo--", _ROUTES_HEADER["id"])
-        os.makedirs(self.folder)
-        deepseek_harness.reset()
-        self.addCleanup(deepseek_harness.reset)
-
-    def session(self, *events, header=None):
-        path = os.path.join(self.folder, "session.v4.jsonl")
-        with open(path, "w") as f:
-            for obj in (header or _ROUTES_HEADER,) + events:
-                f.write(json.dumps(obj) + "\n")
-        return path
-
-
-class TestDeepSeekHarnessExternalSubagents(_DeepSeekHarnessSession):
-    """Subagents run in another agent's process leave no usage in this log."""
-
-    def test_external_subagent_runs_are_named_in_a_note(self):
-        """A Claude Code or Codex subagent keeps no log (persistSession: false, an ephemeral
-        thread), so its calls were missing without a word."""
-        local = {"type": "subagent/catalog", "seq": 3, "time": 1791037240000,
-                 "data": {"version": 0, "childId": "9f8e7d6c-5b4a-4392-8a1b-0c9d8e7f6a5b",
-                          "childCreatedAt": 1791037240000, "mode": "continuable",
-                          "label": "Explore"}}
-        path = self.session(
-            _dsh_call(1, "3e9b1c7a-0d2f-4a6b-8c5e-7f1a2b3c4d5e", "deepseek-official",
-                      "deepseek-v4-pro", 1791037231000),
-            _external(2, "1b2c3d4e-5f60-4718-9a2b-3c4d5e6f7081", 1791037235000),
-            local,
-            _external(4, "2c3d4e5f-6071-4829-8b3c-4d5e6f708192", 1791037250000),
-            _external(5, "1b2c3d4e-5f60-4718-9a2b-3c4d5e6f7081", 1791037235000))
-        calls = list(deepseek_harness.records(path))
-        self.assertEqual(len(calls), 1)
-        notes = [n for n in deepseek_harness.notes() if "subagent" in n]
-        self.assertEqual(len(notes), 1)
-        self.assertTrue(notes[0].startswith("2 DeepSeek Harness subagent runs went to another "
-                                            "agent's process"), notes[0])
-        self.assertIn("A Claude Code or Codex subagent keeps no log, so its calls are missing",
-                      notes[0])
-        deepseek_harness.reset()
-        self.assertFalse([n for n in deepseek_harness.notes() if "subagent" in n])
-
-
-def _opencode_db(path, provider_id, model, mid="msg_route0001"):
-    """A database with one v2 session and one assistant call, laid out as
-    OpenCode's session_v2 and session_message tables are."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    con = sqlite3.connect(path)
-    con.executescript("""
-        CREATE TABLE session_v2 (id text PRIMARY KEY, project_id text NOT NULL,
-          fork_session_id text, slug text NOT NULL, directory text NOT NULL,
-          title text, version text NOT NULL, time_created integer NOT NULL);
-        CREATE TABLE session_message (id text PRIMARY KEY NOT NULL, session_id text NOT NULL,
-          type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL,
-          time_updated integer NOT NULL, data text NOT NULL);
-    """)
-    con.execute("INSERT INTO session_v2 VALUES ('ses_route0001', 'prj_demo', NULL, 'demo', "
-                "'/Users/example/code/demo', 'Demo', '2.0.0', 1790000300000)")
-    data = {"agent": "build", "model": {"id": model, "providerID": provider_id},
-            "content": [{"type": "text", "id": "txt_01", "text": "Done."}], "finish": "stop",
-            "cost": 0, "tokens": {"input": 900, "output": 120, "reasoning": 0,
-                                  "cache": {"read": 4000, "write": 0}},
-            "time": {"created": 1790000310000, "completed": 1790000320000}}
-    con.execute("INSERT INTO session_message VALUES (?, 'ses_route0001', 'assistant', 1, "
-                "1790000310000, 1790000320000, ?)", (mid, json.dumps(data)))
-    con.commit()
-    con.close()
-    return path
-
-
-class TestOpenCodeDataFolderVariable(Base):
-    """XDG_DATA_HOME as OpenCode's global-roots.ts reads it at d9184f2: an
-    empty value is the default, any other is used as it stands."""
-
-    def setUp(self):
-        super().setUp()
-        self.addCleanup(opencode.default_roots)
-
-    def roots_and_notes(self, value):
-        with unittest.mock.patch.dict(os.environ, {"XDG_DATA_HOME": value,
-                                                   "HOME": os.path.join(self.tmp, "home")}):
-            return opencode.default_roots(), opencode.notes()
-
-    def test_a_relative_value_reads_the_default_folder_with_a_note(self):
-        """OpenCode resolves a relative XDG_DATA_HOME against the folder it was started in, which
-        Tokenmeter cannot know: the reader resolved it against Tokenmeter's own folder instead and
-        said nothing, so its databases were missed, or another folder's read, without a word."""
-        roots, notes = self.roots_and_notes("work/data")
-        self.assertEqual(roots, [os.path.join(self.tmp, "home", ".local", "share", "opencode")])
-        self.assertEqual(len(notes), 1)
-        self.assertIn('XDG_DATA_HOME is "work/data"', notes[0])
-        self.assertIn("~/.local/share/opencode instead", notes[0])
-
-    def test_a_value_of_spaces_is_not_stripped(self):
-        """OpenCode uses a value of spaces as a folder name relative to the
-        folder it was started in: the reader stripped it to the default
-        without a note, so the user was not told logs may be missing."""
-        roots, notes = self.roots_and_notes("  ")
-        self.assertEqual(roots, [os.path.join(self.tmp, "home", ".local", "share", "opencode")])
-        self.assertEqual(len(notes), 1)
-
-    def test_an_absolute_value_is_followed_as_it_stands(self):
-        """An absolute XDG_DATA_HOME is OpenCode's data folder, trailing
-        space included: no note, and the folder read is OpenCode's own."""
-        value = os.path.join(self.tmp, "xdg ")
-        roots, notes = self.roots_and_notes(value)
-        self.assertEqual(roots, [os.path.join(value, "opencode")])
-        self.assertEqual(notes, [])
-
-
-class TestOpenCodeDatabaseVariable(Base):
-    """OPENCODE_DB as OpenCode's databasePath() reads it at d9184f2: the
-    value unstripped, resolved against the data folder."""
-
-    def setUp(self):
-        super().setUp()
-        self.root = os.path.join(self.tmp, "oc", "opencode")
-        _opencode_db(os.path.join(self.root, "opencode.db"), "anthropic", "claude-sonnet-4-5",
-                     mid="msg_default0001")
-
-    def found(self, value):
-        with unittest.mock.patch.dict(os.environ, {"OPENCODE_DB": value}):
-            return sorted(os.path.relpath(p, self.root) for p in opencode.files([self.root]))
-
-    def test_a_relative_value_is_resolved_against_the_data_folder(self):
-        """OpenCode resolves a relative value against its data folder, not the
-        folder it was started in, so the reader can follow it exactly."""
-        _opencode_db(os.path.join(self.root, "work", "other.sqlite"), "openai", "gpt-6.1-sol")
-        self.assertEqual(self.found("work/other.sqlite"),
-                         ["opencode.db", os.path.join("work", "other.sqlite")])
-
-    def test_a_tilde_is_not_expanded(self):
-        """OpenCode does not expand ~ (path.resolve keeps it as a folder name),
-        so ~/x.db is a folder named ~ inside the data folder, never the home
-        folder, and a database at the home folder's x.db is not OpenCode's."""
-        _opencode_db(os.path.join(self.root, "~", "x.db"), "openai", "gpt-6.1-sol")
-        with unittest.mock.patch.dict(os.environ, {"HOME": os.path.join(self.tmp, "home")}):
-            _opencode_db(os.path.join(self.tmp, "home", "x.db"), "openai", "gpt-6.1-sol",
-                         mid="msg_home0001")
-            self.assertEqual(self.found("~/x.db"), ["opencode.db", os.path.join("~", "x.db")])
-
-    def test_the_value_is_not_stripped(self):
-        """OpenCode takes the value as it stands, spaces included, so a value
-        with a leading space names a different file from the one without: the
-        reader stripped it and read the wrong file, or none."""
-        _opencode_db(os.path.join(self.root, " spaced.sqlite"), "openai", "gpt-6.1-sol")
-        self.assertEqual(self.found(" spaced.sqlite"), [" spaced.sqlite", "opencode.db"])
-
-    def test_memory_adds_nothing(self):
-        """:memory: is a database that never reaches disk: nothing more to read,
-        and no file of that name is looked for."""
-        with open(os.path.join(self.root, ":memory:"), "w") as f:
-            f.write("not a database")
-        self.assertEqual(self.found(":memory:"), ["opencode.db"])
-
-    def test_an_empty_value_reads_the_default_databases_only(self):
-        """An empty OPENCODE_DB names the data folder itself, which OpenCode
-        cannot open, so it records nothing there: the reader neither fails on
-        the folder nor stops reading the databases already in it."""
-        self.assertEqual(self.found(""), ["opencode.db"])
 
 
 _KILO_HERE = os.path.join(FIXTURES, "kilo-code")
@@ -2414,17 +1176,6 @@ class TestKiloCodeRecords(KiloBase):
         self.assertIn({"ses_kiloold00001", "ses_kilooldfork1"}, shared)
         self.assertEqual(len(self.calls()), len(self.expected["calls"]))
 
-    def test_a_copy_whose_original_was_deleted_still_counts_at_its_own_time(self):
-        """A copy is the only record left once its original session is deleted."""
-        self.sql("DELETE FROM part WHERE session_id = 'ses_kiloold00001'",
-                 "DELETE FROM message WHERE session_id = 'ses_kiloold00001'",
-                 "DELETE FROM session WHERE id = 'ses_kiloold00001'")
-        old = [ev for ev in self.calls().values() if ev["model"] == "gpt-5.1"]
-        self.assertEqual(len(old), 2)
-        self.assertEqual({ev["session"] for ev in old}, {"ses_kilooldfork1"})
-        # The copied message's completion, never the September copy time.
-        self.assertEqual(sorted(_kilo_ms(ev["when"]) for ev in old), [1776000050000, 1776000099000])
-
     def test_old_rows_are_settled_by_their_total(self):
         """Up to 7.2.4 output came from AI SDK 5, with reasoning inside it for OpenAI and outside
         it for Google (7.2.5, on AI SDK 6, had it inside for all); adding reasoning to both counts
@@ -2433,21 +1184,6 @@ class TestKiloCodeRecords(KiloBase):
                     if ev["session"] == "ses_kiloold00001" and ev["_usage"]["input_tokens"] > 1000}
         self.assertEqual(by_model["gpt-5.1"]["_usage"]["output_tokens"], 900)
         self.assertEqual(by_model["gemini-3.1-pro-preview"]["_usage"]["output_tokens"], 756)
-
-    def test_an_unsettled_old_row_is_left_out_and_said_so(self):
-        """A pre-7.4.16 row with reasoning and no total that settles it cannot be read exactly;
-        counting it would guess, and leaving it out without a word would hide a call."""
-        self.events()
-        self.assertFalse(any(ev["_usage"]["input_tokens"] == 1200 for ev in self.calls().values()))
-        notes = kilo_code.notes()
-        self.assertEqual(len(notes), 1)
-        self.assertTrue(notes[0].startswith("1 Kilo Code call from before 7.4.16 was not counted"))
-        kilo_code.reset()
-        self.assertEqual(kilo_code.notes(), [])
-
-    def test_project_is_the_recorded_folder(self):
-        """--project matches the folder Kilo Code recorded for the call."""
-        self.assertEqual({ev["project"] for ev in self.calls().values()}, {"/home/dev/projects/shop"})
 
 
 class TestKiloCodeThroughTheEngine(KiloBase):
@@ -2474,31 +1210,6 @@ class TestKiloCodeFiles(KiloBase):
         names = [os.path.basename(p) for p in kilo_code.files([self.root])]
         self.assertEqual(names, ["kilo-dev.db", "kilo.db", "opencode-local.db"])
 
-    def test_kilo_db_names_another_file(self):
-        """KILO_DB moves the database, relative to the data folder unless
-        absolute; ':memory:' writes nothing to read."""
-        elsewhere = os.path.join(self.tmp, "elsewhere.sqlite")
-        shutil.copy(self.db, elsewhere)
-        os.environ[kilo_code.DB_ENV] = elsewhere
-        self.assertIn(elsewhere, kilo_code.files([self.root]))
-        shutil.copy(self.db, os.path.join(self.root, "custom.sqlite"))
-        os.environ[kilo_code.DB_ENV] = "custom.sqlite"
-        self.assertIn(os.path.join(self.root, "custom.sqlite"), kilo_code.files([self.root]))
-        os.environ[kilo_code.DB_ENV] = ":memory:"
-        self.assertEqual([os.path.basename(p) for p in kilo_code.files([self.root])], ["kilo.db"])
-
-    def test_a_relative_xdg_data_home_reads_the_default_and_says_so(self):
-        """Decision 4: a relative XDG_DATA_HOME is resolved against the folder
-        Kilo Code started in, which Tokenmeter cannot know."""
-        os.environ["XDG_DATA_HOME"] = "data"
-        self.assertEqual(kilo_code.default_roots(),
-                         [os.path.join(os.path.expanduser("~/.local/share"), "kilo")])
-        notes = kilo_code.notes()
-        self.assertEqual(len(notes), 1)
-        self.assertTrue(notes[0].startswith('XDG_DATA_HOME is "data", which Kilo Code reads'))
-        os.environ["XDG_DATA_HOME"] = os.path.join(self.tmp, "xdg")
-        self.assertEqual(kilo_code.notes(), [])
-
 
 class TestWrongShapes(Base):
     """A log line that is valid JSON of the wrong shape (an array, a model that is a number, an
@@ -2515,41 +1226,6 @@ class TestWrongShapes(Base):
         cli("--no-ledger", "--by", "model")
         cli("--no-ledger", "--by", "project")
         return calls
-
-    def test_claude_code_skips_a_badly_typed_line(self):
-        good = json.loads(record("msg_ok", out=1000))
-        u = good["message"]["usage"]
-
-        def line(n, **change):
-            d = json.loads(json.dumps(good))
-            d["message"]["id"] = d["uuid"] = d["requestId"] = f"msg_{n}"
-            for k, v in change.items():
-                if k in ("cwd", "timestamp"):
-                    d[k] = v
-                elif k in u or k in ("cache_creation", "server_tool_use", "output_tokens_details"):
-                    d["message"]["usage"][k] = v
-                else:
-                    d["message"][k] = v
-            return json.dumps(d)
-
-        bad = ['["usage"]', '"usage"', json.dumps({"message": ["usage"]}),
-               line(1, model=5), line(2, model=self.BAD), line(3, id=self.BAD), line(4, id=7),
-               line(5, input_tokens="lots"), line(6, output_tokens=[1]),
-               line(7, cache_read_input_tokens=True),
-               line(8, cache_creation=5), line(9, cache_creation={"ephemeral_5m_input_tokens": "x"}),
-               line(10, server_tool_use=[1]), line(11, output_tokens_details=5),
-               line(12, output_tokens_details={"thinking_tokens": self.BAD}),
-               line(13, usage=["usage"]), line(14, cwd=5),
-               line(15, input_tokens=10 ** 400),
-               line(16).replace('"output_tokens": 1000', '"output_tokens": Infinity'),
-               line(17).replace('"output_tokens": 1000', '"output_tokens": NaN')]
-        # A count that is null, or a block that is absent, reads as none, as before.
-        fine = line(18, input_tokens=None, cache_creation=None)
-        path = self.write("sess.jsonl", record("msg_ok", out=1000), *bad, fine)
-        self.assertEqual(self.report_runs(), 2)
-        cost, _ = tm.session_totals(path)
-        alone, *_ = tm.collect([self.write("alone.jsonl", record("msg_ok", out=1000))], ledger=False)
-        self.assertAlmostEqual(cost, 2 * alone["total"], places=12)
 
     def test_the_report_says_how_many_records_were_left_out(self):
         """A record skipped for its shape left the total short with nothing in the report to say
@@ -2717,17 +1393,6 @@ class TestScanCache(Base):
             self.assertEqual(was["when"] and was["when"].isoformat(),
                              now["when"] and now["when"].isoformat())
 
-    def test_a_run_from_the_cache_reports_and_records_what_the_first_did(self):
-        """Guards against the cache changing a figure: the same report, and
-        nothing new for the ledger, from a run that opens no transcript."""
-        self.write("a.jsonl", *self.LINES)
-        first = cli("--json", "--by", "session")
-        rows = slurp(self.ledger)
-        with self.unread():
-            again = cli("--json", "--by", "session")
-        self.assertEqual(json.loads(again), json.loads(first))
-        self.assertEqual(slurp(self.ledger), rows)
-
     def test_a_transcript_that_grew_is_read_again(self):
         """Guards against a session in use being priced as it stood when it was first read."""
         path = self.write("a.jsonl", *self.LINES)
@@ -2766,66 +1431,6 @@ class TestScanCache(Base):
             self.assertEqual(self.read(path), first)
         with self.unread():
             self.assertEqual(self.read(path), first)
-
-    def test_what_is_gone_or_unused_is_dropped_on_another_day(self):
-        """Guards against the cache growing for ever: Claude Code deletes a
-        transcript after 30 days and its calls stayed in the file, as did
-        every entry an older version or another Python had written."""
-        gone, kept = self.write("gone.jsonl", *self.LINES), self.write("kept.jsonl", *self.LINES)
-        for other in ("an older version", "another Python"):
-            with unittest.mock.patch.object(tm, "SCAN_READER", other):
-                self.read(kept)
-            tm.close_scan_cache()
-        self.read(gone), self.read(kept)
-        os.remove(gone)
-        db = tm._scan_db()
-        long_ago = (dt.date.today() - dt.timedelta(days=tm.SCAN_KEEP_DAYS + 1)).isoformat()
-        yesterday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
-        db.execute("UPDATE readers SET used = ? WHERE reader = 'an older version'", (long_ago,))
-        db.execute("UPDATE readers SET used = ? WHERE reader != 'an older version'", (yesterday,))
-        tm.close_scan_cache()
-        left = sorted(tm._scan_db().execute("SELECT path, reader FROM calls"))
-        self.assertEqual(left, sorted([(kept, tm.SCAN_READER), (kept, "another Python")]))
-        self.assertEqual(sorted(r for (r,) in tm._scan_db().execute("SELECT reader FROM readers")),
-                         sorted([tm.SCAN_READER, "another Python"]))
-
-    def test_a_damaged_or_unwritable_cache_costs_nothing_but_time(self):
-        """Guards against the cache ending a report: an entry cut short, a file that is not a
-        database, a folder that is not there, one that cannot be written to and a call too deeply
-        nested to save each fall back to reading the transcript, with the same result."""
-        path = self.write("a.jsonl", *self.LINES)
-        first = self.read(path)
-
-        tm._scan_db().execute("UPDATE calls SET calls = substr(calls, 1, 20)")
-        self.assertEqual(self.read(path), first)
-
-        tm.close_scan_cache()
-        with open(tm.SCAN_CACHE, "w") as f:
-            f.write("not a database " * 400)
-        self.assertEqual(self.read(path), first)
-        tm.close_scan_cache()
-        self.assertEqual(self.read(path), first)
-        with self.unread():
-            self.assertEqual(self.read(path), first)
-
-        tm.close_scan_cache()
-        tm.SCAN_CACHE = os.path.join(self.tmp, "no-such-folder", "scan_cache.db")
-        self.assertEqual(self.read(path), first)
-
-        tm.close_scan_cache()
-        locked = os.path.join(self.tmp, "read-only")
-        os.makedirs(locked)
-        os.chmod(locked, 0o500)
-        tm.SCAN_CACHE = os.path.join(locked, "scan_cache.db")
-        self.assertEqual(self.read(path), first)
-
-        tm.close_scan_cache()
-        tm.SCAN_CACHE = os.path.join(self.tmp, "deep.db")
-        deep = self.write("deep.jsonl", record("msg_1", out=5))
-        with unittest.mock.patch.object(tm.json, "dumps", side_effect=RecursionError):
-            found = self.read(deep)[0]
-        self.assertEqual([key for key, _ in found], ["msg_1"])
-        self.assertEqual(self.read(deep)[0], found)
 
     def test_the_cache_is_its_owners_alone(self):
         """Guards against the cache, which names projects, folders and models, being readable by

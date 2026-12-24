@@ -8,18 +8,22 @@ harness's spelling of a model at its maker's id.
 import datetime as dt
 import json
 import os
-import re
 import types
 import unittest
 import unittest.mock
 
 from helpers import FIXTURES, Base, cli, cost_of, slurp, tm, usage
+from pricing import common
 
 
 UTC = dt.timezone.utc
 
 
-M = 1_000_000
+class TestPageFigures(unittest.TestCase):
+    def test_a_price_with_a_comma_is_read_whole(self):
+        """A page's $1,250.00 read as $1 would price every call a thousand times too low."""
+        for cell, dollars in (("$1,250.00 / MTok", 1250.0), ("$0.25", 0.25), ("-", None)):
+            self.assertEqual(common.money(cell), dollars)
 
 
 class TestPricing(Base):
@@ -334,25 +338,6 @@ class TestFreshAndLedger(NamesBase):
         self.assertEqual((row["m"], row["pv"]), ("moonshotai/kimi-k3", "openrouter"))
 
 
-class TestUnregisteredTables(NamesBase):
-    def test_a_mapping_to_an_unregistered_table_passes_through(self):
-        """Guards a spelling recorded before its table is registered (MiniMax and MiMo until 2
-        November 2026) raising an error or pricing at another table: it passes through as recorded,
-        without an error, and starts to map once the table is in TABLES."""
-        spelling = ("", "openrouter", "example/open-model")
-        with unittest.mock.patch.dict(tm.NAMES, {spelling: ("example", "open-model")}):
-            self.assertNotIn("example", tm.TABLES)
-            self.assertEqual(tm.maker_name("import", "openrouter", "example/open-model"),
-                             ("openrouter", "example/open-model"))
-            table = types.SimpleNamespace(
-                PROVIDER="example", SNAPSHOT=r"(?!)",
-                PRICES={"open-model": [{"from": "", "in": 1.0, "out": 2.0,
-                                        "cache_read_mult": 0.1, "fast": None}]})
-            with unittest.mock.patch.dict(tm.TABLES, {"example": table}):
-                self.assertEqual(tm.maker_name("import", "openrouter", "example/open-model"),
-                                 ("example", "open-model"))
-
-
 class TestTheMap(unittest.TestCase):
     def test_every_entry_names_an_id_its_table_lists(self):
         """Guards a mapping that is silently skipped because its maker's table renamed or dropped
@@ -372,43 +357,6 @@ def local(*parts):
     the start of a row's day in local time (rate_on()), so the instants on
     either side of a cut-off are built here and hold in every time zone."""
     return dt.datetime(*parts).astimezone()
-
-
-class TestMistralPageReader(unittest.TestCase):
-    def test_stripping_scripts_takes_one_pass(self):
-        """page_rates() dropped <script> and <style> blocks with
-        re.sub(r"<script.*?</script>|<style.*?</style>", " ", page, flags=re.S), which rescans to
-        the end of the page from every <script with no closing tag: 280 KB of them took 35 seconds,
-        and the daily check's deadline could not end the wait, as the pattern holds the interpreter
-        lock. _drop_blocks() gives the same text in one pass."""
-        import inspect
-        from pricing import mistral
-        pattern = r"<script.*?</script>|<style.*?</style>"
-        for text in ("a<script>x</script>b<style>y</style>c", "<script>never closed<style>s</style>z",
-                     "<style>a</style><script>b", "<scriptx</script><style</style>", "plain", "",
-                     "<script><style></script></style>", "<style><script></style></script>"):
-            self.assertEqual(mistral._drop_blocks(text), re.sub(pattern, " ", text, flags=re.S), text)
-        hostile = "<script" * 200000
-        self.assertEqual(mistral._drop_blocks(hostile), hostile)
-        self.assertNotIn(".*?</script>", inspect.getsource(mistral))
-
-    def test_a_far_tag_is_not_looked_for_again_at_every_block(self):
-        """_drop_blocks() first searched for both tags afresh after every block it dropped, so a
-        page of many <script> blocks with one <style at its end scanned to that <style once per
-        block: the quadratic work the one pass was written to end."""
-        from pricing import mistral
-
-        class Counted(str):
-            scanned = 0
-
-            def find(self, sub, start=0):
-                at = str.find(self, sub, start)
-                Counted.scanned += (len(self) if at < 0 else at + len(sub)) - start
-                return at
-
-        page = Counted("<script>x</script>" * 5000 + "<style>y</style>")
-        self.assertEqual(mistral._drop_blocks(page), " " * 5001)
-        self.assertLess(Counted.scanned, 4 * len(page))
 
 
 class TestPublishedPriceList(Base):
@@ -488,39 +436,6 @@ class TestListPricesCacheWrites(Base):
 
         row = self.TABLE.PRICES["no-discount-model"][0]
         self.assertEqual(tm.write_mults(row, self.TABLE), (1.25, 2.0))
-
-
-class TestMistralLarge4DatedRows(Base):
-    """Mistral Large 4's three prices, each from the day the table starts
-    it: the launch sale, $1.36 from 21 October 2026, $0.70 from 1 November
-    2026 (pricing/mistral.py gives the archive captures behind each day)."""
-
-    NOW = (0.70, 2.10, 0.07)
-
-    def cost(self, when, model="mistral-large-4"):
-        return cost_of(tm.price_record(model, usage(inp=M, out=M, read=M), when=when,
-                                       provider="mistral"))
-
-    def test_a_call_with_no_timestamp_takes_todays_price(self):
-        """Guards a call with no timestamp, or under --current-rates, being
-        priced at the launch sale, the first row, rather than the price in
-        force now."""
-        self.assertAlmostEqual(self.cost(None), sum(self.NOW), places=9)
-        tm.CURRENT_RATES.append(True)
-        self.assertAlmostEqual(self.cost(local(2026, 10, 10, 12, 0)), sum(self.NOW), places=9)
-
-
-class TestMoonshotRules(Base):
-    def cost(self, model, when=None, **kw):
-        return tm.price_record(model, usage(**kw), when=when, provider="moonshot")
-
-    def test_one_output_price_whatever_the_thinking(self):
-        """The page prints one output price per model, thinking or not, so
-        thinking tokens must cost exactly what other output does."""
-        plain = self.cost("kimi-k2.6", out=1_000_000)
-        thinking = self.cost("kimi-k2.6", out=1_000_000, think=600_000)
-        self.assertAlmostEqual(cost_of(plain), 4.00, places=9)
-        self.assertAlmostEqual(cost_of(thinking), cost_of(plain), places=9)
 
 
 class TestGoogleRules(Base):

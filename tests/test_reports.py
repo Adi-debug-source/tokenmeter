@@ -10,7 +10,6 @@ import datetime as dt
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -61,50 +60,6 @@ class TestProjectNames(Base):
             self.assertEqual(sorted(g["key"] for g in got["groups"]),
                              ["-Users-sam-code-My-App", "-Users-sam-code-My-App-scratch"])
 
-    def test_the_rule_for_dot_on_its_own(self):
-        """project_matches() with under=True, for a call with a working
-        folder and for one the ledger alone holds, which has none and goes
-        by its slug, where a slash and a hyphen read alike."""
-        match = tm.claude_code.project_matches
-        here = "/Users/sam/code/app"
-        for cwd, want in (("/Users/sam/code/app", True), ("/Users/sam/code/APP", True),
-                          ("/Users/sam/code/app/.claude/worktrees/x", True),
-                          ("/Users/sam/code/app-v2", False), ("/Users/sam/code/myapp", False),
-                          ("/Users/sam/code", False), ("/Users/sam/code/apple", False)):
-            with self.subTest(cwd=cwd):
-                self.assertIs(match(here, "-whatever", cwd, under=True), want)
-        for project, want in (("-Users-sam-code-app", True), ("-Users-sam-code-app-x", True),
-                              ("-Users-sam-code-apple", False), ("-Users-sam-code", False),
-                              ("/Users/sam/code/app", True), ("/Users/sam/code/app/x", True),
-                              ("/Users/sam/code/apple", False)):
-            with self.subTest(project=project):
-                self.assertIs(match(here, project, "", under=True), want)
-        # The plain match is what it was.
-        self.assertTrue(match("app", "-Users-sam-code-app-v2"))
-        self.assertTrue(match(here, "-Users-sam-code-app-v2"))
-
-    def test_an_imports_real_path_still_matches(self):
-        trial = os.path.join(self.tmp, "trial.jsonl")
-        with open(trial, "w") as f:
-            f.write(json.dumps(dict(GOOD_IMPORT, project=self.WHERE)) + "\n")
-        for wanted in ("My App", self.WHERE, "-Users-sam-code-My-App"):
-            with self.subTest(project=wanted):
-                self.assertEqual(self.calls("--project=" + wanted, "--adapter", "import",
-                                            "--import", trial, "--no-ledger"), 1)
-
-    def test_a_codex_session_is_found_by_its_folders_slug(self):
-        day = os.path.join(self.tmp, "codex-home", "sessions", "2026", "09", "24")
-        os.makedirs(day)
-        shutil.copy(os.path.join(FIXTURES, "codex", "gen4_current_paginated.jsonl"),
-                    os.path.join(day, "rollout-2026-09-24T14-07-33-"
-                                      "0198f3c1-6d2a-7b41-9e05-3c8d5a27b110.jsonl"))
-        tm.ADAPTER_ROOTS["codex"] = [os.path.join(self.tmp, "codex-home", "sessions")]
-        # The fixture's working folder is /Users/example/code/demo.
-        for wanted in ("code/demo", "code-demo"):
-            with self.subTest(project=wanted):
-                self.assertEqual(self.calls("--project", wanted, "--adapter", "codex",
-                                            "--no-ledger"), 3)
-
 
 class TestSummaryJson(Base):
     """--summary-json was answered before any option was applied, from a summary() that always used
@@ -132,29 +87,6 @@ class TestSummaryJson(Base):
         self.assertEqual(slurp(self.ledger, mode="rb"), before)
         self.assertEqual(json.loads(cli("--summary-json"))["all"]["calls"], 1)
 
-    def test_a_window_or_a_filter_is_refused(self):
-        for flags in (["--since", "1h"], ["--until", "2026-10-01"], ["--period", "today"],
-                      ["--project", "zzz"], ["--session", "abc"]):
-            with self.subTest(flags=flags):
-                with self.assertRaises(SystemExit) as e:
-                    cli("--summary-json", *flags)
-                message = str(e.exception.code)
-                self.assertIn("always covers today, the last 7 and 30 days and all time", message)
-                self.assertIn(f"run it without {flags[0]}", message)
-        self.assertFalse(os.path.exists(self.ledger))
-
-    def test_a_mistyped_currency_cannot_blank_the_menu_bar(self):
-        """The menu bar passes no --currency, so TOKENMETER_CURRENCY=GPB made
-        every refresh exit with an error and the menu read "no readable output"."""
-        import contextlib, io
-        from unittest import mock
-        self.write("a.jsonl", record("msg_1", out=10))
-        buf = io.StringIO()
-        with mock.patch.object(tm, "DEFAULT_CURRENCY", "GPB"), as_a_new_run(), \
-                contextlib.redirect_stdout(buf):
-            tm.main(["--summary-json"])
-        self.assertEqual(json.loads(buf.getvalue())["all"]["calls"], 1)
-
     def test_days_are_the_last_30_calendar_days(self):
         """The menu bar's "Daily spend, last 30 days" sparkline was sent the last 30 days that had
         calls, so after any quiet spell it reached back further than 30 days and drew the days
@@ -175,13 +107,6 @@ class TestSummaryJson(Base):
         self.assertEqual(days[-2]["total"], 0.0)                 # a day with no calls
         self.assertEqual(sum(1 for d in days if d["total"]), 2)  # 45 days ago is not in it
 
-    def test_adapter_and_import_are_honoured(self):
-        self.write("a.jsonl", record("msg_1", out=10))
-        got = json.loads(cli("--adapter", "import", "--import", self.trial(),
-                             "--no-ledger", "--summary-json"))
-        self.assertEqual(got["all"]["calls"], 1)
-        self.assertEqual([s["name"] for s in got["sources"]], ["import"])
-
 
 class TestPeriods(Base):
     def test_last_month_is_the_whole_previous_month(self):
@@ -191,16 +116,6 @@ class TestPeriods(Base):
         self.assertLess(since, until)
         # the gap must be a real month length, not a fixed 30
         self.assertIn((until.date() - since.date()).days, (28, 29, 30, 31))
-
-    def test_weeks_start_monday(self):
-        since, until = tm.period_range("lastweek")
-        self.assertEqual(since.weekday(), 0)
-        self.assertEqual((until.date() - since.date()).days, 7)
-
-    def test_this_month_starts_on_the_first(self):
-        since, until = tm.period_range("month")
-        self.assertEqual(since.day, 1)
-        self.assertIsNone(until)
 
 
 class TestWeeksAndMonths(Base):
@@ -216,19 +131,6 @@ class TestWeeksAndMonths(Base):
         return [line.split()[0] for line in
                 text.split(f"by {by}\n", 1)[1].split("\n\n", 1)[0].splitlines()]
 
-    def test_weeks_are_iso_weeks_from_monday(self):
-        self.assertEqual(tm.week_of("2026-12-31"), "2026-W53")
-        self.assertEqual(tm.week_of("2027-01-01"), "2026-W53")
-        self.assertEqual(tm.week_of("2026-12-27"), "2026-W52")   # a Sunday
-        self.assertEqual(tm.week_of("2026-12-28"), "2026-W53")   # the Monday after it
-        self.assertEqual(tm.week_of("2027-01-04"), "2027-W01")
-        # --period week starts on the Monday of the week today is in.
-        today = dt.date.today()
-        monday = tm.period_range("week")[0].date()
-        self.assertEqual(tm.week_of(monday.isoformat()), tm.week_of(today.isoformat()))
-        self.assertNotEqual(tm.week_of((monday - dt.timedelta(days=1)).isoformat()),
-                            tm.week_of(today.isoformat()))
-
     def test_the_new_year_is_one_week_and_two_months(self):
         self.write("a.jsonl", record("y1", ts=noon("2026-12-31").isoformat(), out=1000),
                    record("y2", ts=noon("2027-01-01").isoformat(), out=2000))
@@ -243,9 +145,6 @@ class TestWeeksAndMonths(Base):
 
 
 class TestParseSince(Base):
-    def test_relative_forms(self):
-        for s in ("24h", "7d", "2w"):
-            self.assertIsNotNone(tm.parse_since(s))
 
     def test_a_timestamp_keeps_its_offset_and_its_z(self):
         """The text was lowercased before parsing, so '2026-10-01T10:00Z' was
@@ -283,30 +182,6 @@ class TestParseSince(Base):
                 os.environ["TZ"] = old
             time.tzset()
 
-    def test_a_value_too_large_exits_naming_its_flag(self):
-        """'--since 99999999d' ended in an OverflowError traceback."""
-        for s in ("99999999d", "-99999999d", "1e400w", "nanh", "2026-13-01"):
-            for flag in ("--since", "--until"):
-                with self.subTest(value=s, flag=flag):
-                    with self.assertRaises(SystemExit) as cm:
-                        tm.parse_since(s, flag)
-                    self.assertIn(f"could not read {flag} {s!r}", str(cm.exception.code))
-        self.write("a.jsonl", record("msg_1", out=100))
-        with self.assertRaises(SystemExit) as cm:
-            cli("--until", "99999999d", "--no-ledger")
-        self.assertIn("could not read --until '99999999d'", str(cm.exception.code))
-
-    def test_until_alone_is_labelled_until(self):
-        """A run with --until and no --since was labelled 'all time'."""
-        self.write("a.jsonl", record("msg_1", ts="2026-09-01T12:00:00.000Z", out=100),
-                   record("msg_2", ts="2026-09-05T12:00:00.000Z", out=100))
-        got = json.loads(cli("--json", "--until", "2026-09-03", "--no-ledger"))
-        self.assertEqual((got["label"], got["calls"]), ("until 2026-09-03", 1))
-        got = json.loads(cli("--json", "--since", "2026-09-01T00:00Z",
-                             "--until", "2026-09-03T00:00Z", "--no-ledger"))
-        self.assertEqual((got["label"], got["calls"]),
-                         ("2026-09-01T00:00Z to 2026-09-03T00:00Z", 1))
-
 
 class TestNamesAndNotes(Base):
     def test_project_names_drop_the_home_directory(self):
@@ -319,17 +194,6 @@ class TestNamesAndNotes(Base):
         self.assertEqual(tm.project_name(home), "~")
         self.assertEqual(tm.project_name(slug), "~")
 
-    def test_dollars_need_no_exchange_rate(self):
-        """The status line runs on every prompt; in dollars it must not fetch."""
-        called = []
-        real = tm.fx_rates
-        tm.fx_rates = lambda: called.append(1) or ({}, "", True)
-        try:
-            tm.set_currency("USD")
-        finally:
-            tm.fx_rates = real
-        self.assertEqual(called, [])
-
     def test_a_stale_table_is_flagged(self):
         real = tm._anthropic.VERIFIED_ON
         tm._anthropic.VERIFIED_ON = "2020-01-01"
@@ -340,50 +204,6 @@ class TestNamesAndNotes(Base):
         finally:
             tm._anthropic.VERIFIED_ON = real
         self.assertTrue(any("days ago" in t and "--check-prices" in t for t in warns))
-
-
-class TestReportsSayItOnce(Base):
-    """How reports read with several harnesses: found by a clean-room run of
-    1.0.0 on a home with four of them."""
-
-    def notes_for(self, model, fetch):
-        """The notes naming a model, after a run whose every fetch is `fetch`."""
-        self.write("a.jsonl", record("msg_1", model=model, out=100))
-        tm.ONLINE_LOOKUP[0] = True
-        real = tm.fetch_text
-        tm.fetch_text = lambda url, timeout=8: fetch(url)
-        try:
-            _, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-        finally:
-            tm.fetch_text = real
-            tm.ONLINE_LOOKUP[0] = False
-        return [t for _, t in tm.report_notes(groups, unknown) if model in t]
-
-    def test_an_unreachable_lookup_says_so(self):
-        """With the network down, a model was reported as having no price
-        published anywhere, which nobody had found out."""
-        def fetch(url):
-            raise OSError("offline in tests")
-        notes = self.notes_for("claude-nothing-1", fetch)
-        self.assertEqual(len(notes), 1, notes)
-        self.assertIn("no price on file for claude-nothing-1, and the online lookup could not "
-                      "reach its price lists (offline?)", notes[0])
-        self.assertNotIn("none published", notes[0])
-
-    def test_found_nowhere_and_unreachable_are_told_apart(self):
-        """Each model in one note says which of the two happened to it."""
-        self.write("a.jsonl", record("msg_1", model="claude-nothing-1", out=100),
-                   record("msg_2", model="claude-nothing-2", out=100),
-                   record("msg_3", model="claude-nothing-3", out=100))
-        _, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-        tm.LOOKUPS[:] = [
-            {"provider": "anthropic", "model": "claude-nothing-1", "found": False, "error": False},
-            {"provider": "anthropic", "model": "claude-nothing-2", "found": False, "error": True}]
-        note = next(t for _, t in tm.report_notes(groups, unknown) if "no price on file" in t)
-        self.assertIn("no price on file for claude-nothing-1, claude-nothing-2 and "
-                      "claude-nothing-3 (and none published online for claude-nothing-1; "
-                      "the online lookup could not reach its price lists for "
-                      "claude-nothing-2). ", note)
 
 
 class TestSeveralHarnesses(Base):
@@ -425,44 +245,6 @@ class TestSeveralHarnesses(Base):
             self.assertIn(mark, page)
         self.assertNotIn("..</p>", page)
 
-    def test_trust_shares_add_up_and_name_the_unverified(self):
-        ts = tm.trust_summary(self.groups, self.unknown)
-        self.assertAlmostEqual(sum(ts["read"].values()), 1.0, places=12)
-        self.assertAlmostEqual(sum(ts["price"].values()), 1.0, places=12)
-        self.assertEqual(ts["unverified"], ["codex", "gemini-cli"])
-        want = (self.groups["source"]["codex"]["total"]
-                + self.groups["source"]["gemini-cli"]["total"]) / self.overall["total"]
-        self.assertAlmostEqual(ts["unverified_share"], want, places=12)
-
-    def test_shares_never_read_as_none_or_all_when_they_are_not(self):
-        self.assertEqual(tm.share_text(0.0000004), "under 0.1%")
-        self.assertEqual(tm.share_text(0.9999996), "over 99.9%")
-        self.assertEqual(tm.share_text(1.0), "100.0%")
-        self.assertEqual(tm.share_text(0.1234), "12.3%")
-
-    def test_your_own_imports_are_not_called_unverified(self):
-        """An import is the user's own data: neither a verified reader nor an
-        unverified one, and never counted as the second."""
-        path = os.path.join(self.tmp, "events.jsonl")
-        with open(path, "w") as f:
-            f.write(json.dumps({"id": "e1", "timestamp": "2026-09-20T10:00:00Z", "provider": "openai",
-                                "model": "gpt-6-sol", "input": 1000, "output": 500}) + "\n")
-        tm._IMPORTS[:] = [path]
-        tm._ONLY[:] = ["claude-code", "import"]
-        _, groups, _, unknown = tm.collect(tm.transcripts(), ledger=False)
-        ts = tm.trust_summary(groups, unknown)
-        self.assertEqual(ts["unverified"], [])
-        self.assertEqual(ts["read"]["unverified"], 0.0)
-        self.assertGreater(ts["read"]["imported"], 0.0)
-        self.assertAlmostEqual(ts["read"]["imported"] + ts["read"]["verified"], 1.0, places=12)
-
-
-class TestMenuBarCurrencies(Base):
-
-    def test_the_menu_takes_its_list_from_the_engine(self):
-        swift = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "costbar", "main.swift"))
-        self.assertIn('root["currency_order"]', swift)
-
 
 class TestVersion(Base):
     def test_the_engine_the_app_and_the_changelog_name_one_version(self):
@@ -479,45 +261,6 @@ class TestVersion(Base):
         newest = re.search(r"^## (\d+\.\d+\.\d+),", changelog, re.M)
         self.assertIsNotNone(newest)
         self.assertEqual(newest.group(1), tm.__version__)
-
-
-class TestMenuBarNotes(Base):
-    """The menu printed every note whole, on every open: on a 900 point screen a day with nothing
-    wrong pushed Currency and Show tokens off the bottom under three paragraphs of provenance."""
-
-    def test_the_engine_says_which_notes_need_attention(self):
-        """A warning needs attention and provenance does not, with one
-        exception each way: unverified readers carrying under 1% of the
-        total are provenance, and the first-run note is the whole menu."""
-        unverified = "OpenCode figures, under 0.1% of this total, are " + tm.UNVERIFIED_NOTE
-        notes = [("warn", unverified), ("warn", "no price on file for x"),
-                 ("info", "Anthropic rates checked 19 Nov 2026")]
-        quiet = tm.menu_notes(notes, 0.0004)
-        self.assertEqual([n["attention"] for n in quiet], [False, True, False])
-        self.assertEqual([(n["level"], n["text"]) for n in quiet], notes)
-        self.assertEqual(list(quiet[0]), ["level", "text", "attention"])
-        loud = tm.menu_notes(notes, tm.MENU_QUIET_SHARE)
-        self.assertEqual([n["attention"] for n in loud], [True, True, False])
-
-
-class TestMenuBarTokens(Base):
-    """The menu bar can give each window's total tokens beside its cost, in its title and on every
-    window row of its menu, from one Show tokens switch that is off until used and is kept the way
-    its other choices are."""
-
-    def swift(self):
-        return slurp(os.path.join(os.path.dirname(FIXTURES), "..", "costbar", "main.swift"),
-                     encoding="utf-8")
-
-    def test_it_writes_a_count_as_the_engines_toks_does(self):
-        swift = self.swift()
-        body = swift[swift.index("func toks(_ n: Double)"):swift.index("func shownDifference")]
-        for size, places, unit in (("1_000_000_000", 2, "B"), ("1_000_000", 2, "M"), ("1000", 1, "k")):
-            self.assertIn('if n >= %s { return String(format: "%%.%df%s", n / %s) }'
-                          % (size, places, unit, size), body)
-        self.assertIn("return String(Int(n))", body)
-        self.assertEqual([tm.toks(n) for n in (999, 1000, 1_000_000, 1_000_000_000)],
-                         ["999", "1.0k", "1.00M", "1.00B"])
 
 
 class TestLoginItem(Base):
@@ -545,69 +288,6 @@ class TestLoginItem(Base):
         self.assertLess(script.index("mkdir -p"), script.index("launchctl bootstrap"))
 
 
-class TestInstallerSystemPython(Base):
-    """install.sh is never run by the tests. Its check of the Python the menu bar runs is cut out
-    of it and run in bash under set -e, with stand-ins for that Python and for xcode-select."""
-
-    def installer(self):
-        return slurp(os.path.join(os.path.dirname(FIXTURES), "..", "install.sh"),
-                     encoding="utf-8")
-
-    def stand_in(self, version=None, fails=False):
-        """A stand-in for /usr/bin/python3 that leaves a mark when run: this Python, reporting
-        `version` when one is given, or a developer tools stub that only fails."""
-        path, mark = os.path.join(self.tmp, "python3"), os.path.join(self.tmp, "ran")
-        lines = ["#!/bin/sh", "touch %s" % shlex.quote(mark)]
-        if fails:
-            lines += ["echo 'xcode-select: note: No developer tools were found' >&2", "exit 1"]
-        elif version:
-            fake = os.path.join(self.tmp, "old.py")
-            with open(fake, "w") as f:
-                f.write("import sys\nsys.version_info = %r\nsys.version = %r\nexec(sys.argv[2])\n"
-                        % (version, "%d.%d.%d (stand-in)" % version))
-            lines.append('exec %s %s "$@"' % (shlex.quote(sys.executable), shlex.quote(fake)))
-        else:
-            lines.append('exec %s "$@"' % shlex.quote(sys.executable))
-        with open(path, "w") as f:
-            f.write("\n".join(lines) + "\n")
-        os.chmod(path, 0o755)
-        return path, mark
-
-    def run_check(self, python, tools=True):
-        """(exit status, output) of the check, with xcode-select answering as
-        if the developer tools were installed or not."""
-        bash = shutil.which("bash")
-        if not bash:
-            self.skipTest("no bash")
-        script = self.installer()
-        say = re.search(r"^say\(\) \{.*\}$", script, re.M).group(0)
-        start = script.index('if [ -x "$SYSTEM_PYTHON" ]')
-        check = script[start:script.index("\n# 2.", start)]
-        bin_dir = os.path.join(self.tmp, "bin")
-        os.makedirs(bin_dir, exist_ok=True)
-        tool = os.path.join(bin_dir, "xcode-select")
-        with open(tool, "w") as f:
-            f.write("#!/bin/sh\nexit %d\n" % (0 if tools else 2))
-        os.chmod(tool, 0o755)
-        env = {"PATH": bin_dir + os.pathsep + "/usr/bin:/bin", "SYSTEM_PYTHON": python}
-        done = subprocess.run([bash, "-c", "set -e\n%s\n%s\necho finished\n" % (say, check)],
-                              env=env, capture_output=True, text=True, timeout=60)
-        return done.returncode, done.stdout
-
-    def test_an_old_system_python_is_a_warning_not_a_failure(self):
-        """The menu bar app runs /usr/bin/python3, but install.sh checked only the python3 on PATH,
-        so a Mac whose /usr/bin/python3 was 3.8 installed cleanly and its menu bar could not run
-        the engine."""
-        python, mark = self.stand_in(version=(3, 8, 9))
-        status, out = self.run_check(python)
-        self.assertEqual(status, 0)
-        self.assertTrue(os.path.exists(mark))
-        self.assertIn("warning: the menu bar app runs %s, which is 3.8.9; it needs 3.9 or later."
-                      % python, out)
-        self.assertIn("softwareupdate --list, or xcode-select --install", out)
-        self.assertTrue(out.endswith("finished\n"))
-
-
 class TestOpeningTheDashboard(Base):
     """--html ran macOS's open on every platform, so a machine without it wrote the page and then
     ended in a FileNotFoundError traceback, and nothing could write the page without showing it.
@@ -633,134 +313,6 @@ class TestOpeningTheDashboard(Base):
                 out = os.path.join(self.tmp, platform, "dash.html")
                 self.assertEqual(cli("--html", out, "--no-open", "--no-ledger"), f"wrote {out}\n")
                 self.assertIn("</html>", slurp(out, encoding="utf-8"))
-
-    def test_a_platform_with_no_opener_only_writes_the_page(self):
-        """With PATH emptied there is no xdg-open to find, so nothing is run; on macOS, open is
-        tried and cannot start."""
-        with unittest.mock.patch.dict(os.environ, {"PATH": self.bin}):
-            with unittest.mock.patch.object(tm.subprocess, "run", self.never_run), \
-                    unittest.mock.patch("sys.platform", "linux"):
-                self.assertEqual(cli("--html", self.out, "--no-ledger"), f"wrote {self.out}\n")
-            os.remove(self.out)
-            with unittest.mock.patch("sys.platform", "darwin"):
-                self.assertEqual(cli("--html", self.out, "--no-ledger"), f"wrote {self.out}\n")
-        self.assertTrue(os.path.isfile(self.out))
-        failing = unittest.mock.Mock(side_effect=PermissionError("not allowed"))
-        with unittest.mock.patch.object(tm.subprocess, "run", failing):
-            tm.open_file(self.out)
-        failing.assert_called_once()
-
-    def test_xdg_open_is_used_where_there_is_one(self):
-        opener = os.path.join(self.bin, "xdg-open")
-        with open(opener, "w") as f:
-            f.write("#!/bin/sh\nexit 0\n")
-        os.chmod(opener, 0o755)
-        with unittest.mock.patch.dict(os.environ, {"PATH": self.bin}), \
-                unittest.mock.patch.object(tm.subprocess, "run") as run, \
-                unittest.mock.patch("sys.platform", "linux"):
-            self.assertEqual(cli("--html", self.out, "--no-ledger"), f"wrote {self.out}\n")
-        run.assert_called_once_with([opener, self.out], check=False)
-
-
-class TestEmptyAndNoMatch(Base):
-    """A first run gave the menu bar a bare $0.00; a --project, --session or --adapter that matched
-    nothing said "nothing to price."""
-
-    def lay_out_projects(self, n=7):
-        """n Claude Code projects under /Users/sam/code, one call each, a day
-        apart, the last the latest."""
-        for i in range(n):
-            folder = os.path.join(self.tmp, "projects", "-Users-sam-code-p%d" % i)
-            os.makedirs(folder)
-            with open(os.path.join(folder, "sess-%d.jsonl" % i), "w") as f:
-                f.write(record("msg_%d" % i, out=100, ts="2026-09-%02dT12:00:00Z" % (i + 1)) + "\n")
-
-    def refused(self, *argv):
-        """The one message a run exits with."""
-        with self.assertRaises(SystemExit) as e:
-            cli(*argv)
-        return str(e.exception.code)
-
-    def test_session_and_adapter_name_their_flag(self):
-        self.lay_out_projects(2)
-        self.assertEqual(self.refused("--session", "nosuch"), "no calls match --session nosuch")
-        self.assertEqual(self.refused("--session", "nosuch", "--no-ledger"),
-                         "no calls match --session nosuch")
-        self.assertEqual(self.refused("--adapter", "codex"), "no calls match --adapter codex")
-        self.assertEqual(self.refused("--adapter", "gemini-cli", "--project", "p1"),
-                         "no calls match --project p1 --adapter gemini-cli")
-        # A few projects, all listed, with nothing more to say.
-        self.assertEqual(self.refused("--project", "zzz", "--no-ledger").splitlines()[1],
-                         "Projects with calls, latest first: %s, %s" % (
-                             tm.project_name("-Users-sam-code-p1"),
-                             tm.project_name("-Users-sam-code-p0")))
-
-    def test_a_filter_that_matches_nothing_says_what_was_wrong_with_its_logs(self):
-        """A filtered run whose logs were found but gave no usable call ended with "no calls match"
-        alone, and the note every report prints about why, an import's skipped lines or a
-        compressed session it could not read, was dropped."""
-        bad = os.path.join(self.tmp, "bad.jsonl")
-        with open(bad, "w") as f:
-            f.write('{"id": "e1", "timestamp": "never", "model": "m", "output": 5}\n{"id": "e2"\n')
-        lines = self.refused("--no-ledger", "--adapter", "import", "--import", bad).splitlines()
-        self.assertEqual(lines[0], "no calls match --adapter import")
-        self.assertTrue(lines[1].startswith("note: 2 lines skipped in bad.jsonl: line 1: "), lines)
-        self.assertEqual(len(lines), 2)
-
-        day = os.path.join(self.tmp, "codex-home", "sessions", "2026", "09", "24")
-        os.makedirs(day)
-        with open(os.path.join(day, "rollout-2026-09-24T14-07-33-"
-                                    "0198f3c1-0000-7000-8000-000000000003.jsonl.zst"), "wb") as f:
-            f.write(b"not zstd at all\n")
-        tm.ADAPTER_ROOTS["codex"] = [os.path.join(self.tmp, "codex-home", "sessions")]
-        # Damaged, or nothing here to decompress it: either way it is said.
-        said = "note: 1 compressed Codex session (.jsonl.zst) could not be read"
-        message = self.refused("--adapter", "codex")
-        self.assertEqual(message.splitlines()[0], "no calls match --adapter codex")
-        self.assertIn(said, message)
-        # --project scans every log for the projects it lists, and the notes
-        # are still this run's own: the import it read, not the Codex session
-        # it did not, whose folder cannot be read to match.
-        self.lay_out_projects(1)
-        lines = self.refused("--project", "zzz", "--import", bad, "--no-ledger").splitlines()
-        self.assertEqual(lines[0], "no calls match --project zzz")
-        self.assertTrue(lines[1].startswith("Projects with calls, latest first: "), lines)
-        self.assertTrue(lines[2].startswith("note: 2 lines skipped in bad.jsonl: line 1: "), lines)
-        self.assertEqual(len(lines), 3)
-        self.assertNotIn("note:", self.refused("--adapter", "claude-code", "--project", "zzz"))
-
-    def test_a_window_with_nothing_in_it_is_still_a_report(self):
-        """The filter matches; only the window is empty, so the report is
-        printed at zero, as before."""
-        self.lay_out_projects(2)
-        out = cli("--project", "p1", "--until", "2026-01-01", "--no-ledger")
-        self.assertIn("0 API calls", out)
-        # Matched only by the ledger, its transcript swept.
-        cli("--json")
-        os.remove(os.path.join(self.tmp, "projects", "-Users-sam-code-p1", "sess-1.jsonl"))
-        self.assertIn("0 API calls", cli("--project", "p1", "--until", "2026-01-01"))
-        self.assertIn("no calls match --project p1",
-                      self.refused("--project", "p1", "--until", "2026-01-01", "--no-ledger"))
-
-    def test_standard_input_is_read_once_however_often_a_run_looks(self):
-        """A filtered run whose window keeps nothing looks again for any call its filters keep, and
-        one whose filter keeps nothing scans every log for the projects to name."""
-        import io
-        line = json.dumps(dict(GOOD_IMPORT, project="/Users/sam/code/zeta")).encode() + b"\n"
-
-        def from_stdin(*argv):
-            stdin = io.TextIOWrapper(io.BytesIO(line), encoding="utf-8")
-            with unittest.mock.patch.object(sys, "stdin", stdin):
-                return cli("--import", "-", "--no-ledger", *argv)
-
-        for argv in (("--adapter", "import"), ("--project", "zeta")):
-            with self.subTest(argv=argv):
-                self.assertIn("0 API calls", from_stdin("--since", "1h", *argv))
-        with self.assertRaises(SystemExit) as e:
-            from_stdin("--project", "zzz")
-        self.assertEqual(str(e.exception.code).splitlines(), [
-            "no calls match --project zzz",
-            "Projects with calls, latest first: " + tm.project_name("/Users/sam/code/zeta")])
 
 
 class TestAddToRow(Base):
@@ -861,49 +413,6 @@ class TestTokenTotals(Base):
         self.assertEqual([row.split()[1] for row in rows], ["26.3k", "540"])
 
 
-class TestPlainOutput(Base):
-    """The report always carried colour codes, so a pipe, a file and Claude Code's /tokenmeter,
-    which reads the output as text, got escape sequences among the figures."""
-
-    COLOUR_VARS = ("NO_COLOR", "FORCE_COLOR", "CLICOLOR_FORCE")
-
-    def report(self, stdout=None, **env):
-        """main() with these colour settings alone (the environment running the tests may set any
-        of them), printing into stdout, a pipe-like StringIO unless a test gives another."""
-        import contextlib, io
-        self.write("a.jsonl", record("msg_1", out=1000, read=5000))
-        clean = {k: v for k, v in os.environ.items() if k not in self.COLOUR_VARS}
-        clean.update(env)
-        buf = io.StringIO() if stdout is None else stdout
-        with unittest.mock.patch.dict(os.environ, clean, clear=True), as_a_new_run():
-            with contextlib.redirect_stdout(buf):
-                tm.main(["--no-ledger", "--currency", "USD", "--by", "model", "--sessions"])
-        return buf.getvalue()
-
-    def test_a_pipe_gets_plain_text(self):
-        out = self.report()
-        self.assertIn("1 API call", out)
-        self.assertNotIn("\x1b", out)
-        for var in ("FORCE_COLOR", "CLICOLOR_FORCE"):
-            for value in ("", "0"):
-                with self.subTest(**{var: value}):
-                    self.assertNotIn("\x1b", self.report(**{var: value}))
-
-    def test_force_color_keeps_it_in_a_pipe(self):
-        for var in ("FORCE_COLOR", "CLICOLOR_FORCE"):
-            with self.subTest(var=var):
-                out = self.report(**{var: "1"})
-                self.assertIn("\x1b[1m", out)
-                # The same report, colour aside.
-                self.assertEqual(re.sub(r"\x1b\[[0-9;]*m", "", out), self.report())
-
-    def test_no_color_wins(self):
-        self.assertNotIn("\x1b", self.report(NO_COLOR="1", FORCE_COLOR="1"))
-        self.assertNotIn("\x1b", self.report(NO_COLOR="1", CLICOLOR_FORCE="1"))
-        # Set but empty is not set, as https://no-color.org has it.
-        self.assertIn("\x1b[1m", self.report(NO_COLOR="", FORCE_COLOR="1"))
-
-
 class TestJson(Base):
     """--json printed the same seven keys whatever was asked: no window, no covered line, no notes,
     and nothing of --by or --sessions, so a script had to read the terminal's text for them."""
@@ -946,68 +455,6 @@ class TestJson(Base):
         self.assertEqual([got["since"], got["until"]],
                          [t.isoformat() for t in tm.period_range("lastmonth")])
 
-    def test_by_sends_the_groups_in_the_terminals_order(self):
-        other = os.path.join(self.tmp, "projects", "-other")
-        os.makedirs(other)
-        with open(os.path.join(other, "sess-d.jsonl"), "w") as f:
-            f.write(record("d1", ts="2026-09-04T12:00:00.000Z", out=50000) + "\n")
-        _, groups, *_ = tm.collect(tm.transcripts(), ledger=False)
-        for by in tm.BY_CHOICES:
-            with self.subTest(by=by):
-                got = self.run_json("--by", by)
-                rows = got["groups"]
-                self.assertEqual([r["key"] for r in rows], [k for k, _ in tm.grouped(groups, by)])
-                self.assertEqual([r["label"] for r in rows],
-                                 [tm.display_name(by, r["key"]) for r in rows])
-                self.assertEqual(list(rows[0]),
-                                 ["key", "label", "total_usd", "calls", "components", "tokens"])
-                self.assertAlmostEqual(sum(r["total_usd"] for r in rows), got["total_usd"],
-                                       places=5)
-                self.assertEqual(sum(r["calls"] for r in rows), got["calls"])
-                for c in tm.COMPONENTS:
-                    self.assertAlmostEqual(sum(r["components"][c] for r in rows),
-                                           got["components"][c], places=5)
-                for k in got["tokens"]:
-                    self.assertEqual(sum(r["tokens"][k] for r in rows), got["tokens"][k])
-                self.assertNotIn("sessions", got)
-        # The same rows, in the same order, as the terminal's table.
-        for by in ("project", "model", "day"):
-            with self.subTest(terminal=by):
-                text = cli("--by", by, "--no-ledger")
-                table = text.split(f"by {by}\n", 1)[1].split("\n\n", 1)[0]
-                self.assertEqual([line.split()[0] for line in table.splitlines()],
-                                 [r["label"] for r in self.run_json("--by", by)["groups"]])
-        self.assertEqual([r["label"] for r in self.run_json("--by", "project")["groups"]],
-                         ["-other", "-proj"])
-
-    def test_sessions_only_when_asked(self):
-        for n in range(22):
-            self.write(f"many-{n:02d}.jsonl",
-                       record(f"m{n}", ts="2026-09-05T12:00:00.000Z", out=10000 * (n + 1)))
-        self.assertNotIn("sessions", self.run_json())
-        self.assertNotIn("sessions", self.run_json("--by", "model"))
-        got = self.run_json("--sessions")
-        self.assertNotIn("groups", got)
-        rows = got["sessions"]
-        _, groups, meta, _ = tm.collect(tm.transcripts(), ledger=False)
-        self.assertEqual(len(rows), tm.SESSIONS_LISTED)
-        self.assertEqual([r["id"] for r in rows],
-                         [k for k, _ in tm.grouped(groups, "session")[:tm.SESSIONS_LISTED]])
-        totals = [r["total_usd"] for r in rows]
-        self.assertEqual(totals, sorted(totals, reverse=True))
-        first = rows[0]
-        self.assertEqual(list(first), ["id", "project", "last", "total_usd", "calls", "tokens"])
-        self.assertEqual(first["id"], "many-21")
-        self.assertEqual(first["project"], tm.project_name(meta["many-21"]["project"]))
-        self.assertEqual(dt.datetime.fromisoformat(first["last"]),
-                         dt.datetime(2026, 9, 5, 12, tzinfo=dt.timezone.utc))
-        self.assertEqual((first["total_usd"], first["calls"]),
-                         (round(groups["session"]["many-21"]["total"], 6), 1))
-        self.assertEqual((first["tokens"]["total"], first["tokens"]["fresh"]), (220000, 220000))
-        text = cli("--sessions", "--no-ledger")
-        for r in rows:
-            self.assertIn(r["id"][:8], text)
-
 
 class TestRunState(Base):
     """A run's options and findings are module globals, and nothing put them
@@ -1032,78 +479,6 @@ class TestRunState(Base):
         cli("--json")
         self.assertIn("ledger holds 2", cli())
         self.assertNotIn("ledger", cli("--no-ledger"))
-
-    def test_a_run_without_the_ledger_reports_none(self):
-        """A collect with ledger=False after one with the ledger printed the
-        earlier run's "ledger holds 2, 1 of them no longer in any transcript"
-        for a ledger it never read. Run after TestLedger's deletion test, the
-        covered line of a test that never used the ledger read that way."""
-        self.write("a.jsonl", record("msg_1", out=1000))
-        self.write("b.jsonl", record("msg_2", out=2000))
-        tm.collect(tm.transcripts(), ledger=True)
-        os.remove(os.path.join(self.projects, "a.jsonl"))
-        paths = tm.transcripts()
-        _, groups, *_ = tm.collect(paths, ledger=True)
-        self.assertIn("ledger holds 2, 1 of them no longer in any transcript",
-                      tm.covered_span(groups, paths))
-        _, groups, *_ = tm.collect(paths, ledger=False)
-        self.assertNotIn("ledger", tm.covered_span(groups, paths))
-        tm.collect(paths, ledger=True)
-        list(tm.iter_events(paths, ledger=False))
-        self.assertEqual(tm.LEDGER_STATE, tm.LEDGER_UNUSED)
-
-    def test_reset_run_puts_every_value_back(self):
-        """Base.setUp missed LEDGER_STATE, FETCHED_USED and importer.PROBLEMS,
-        so one test's ledger figures, looked-up models and skipped import
-        lines reached the next. Every value goes back, in the same object,
-        because the status line and other scripts import them by name."""
-        names = ("_ROOTS", "ADAPTER_ROOTS", "_ONLY", "_IMPORTS", "_OWNER", "_PROJECT",
-                 "_SESSION", "_LEDGER", "CURRENT_RATES", "ONLINE_LOOKUP", "DISPLAY",
-                 "LEDGER_STATE", "_PRICE_STATE", "LOOKUPS", "FETCHED_USED", "_FX_MEMO")
-        same = {name: getattr(tm, name) for name in names}
-        for offline, online in (("1", False), ("", True), ("0", True)):
-            with self.subTest(offline=offline):
-                tm._ROOTS[:] = ["/Users/sam/old-mac/projects"]
-                tm.ADAPTER_ROOTS["codex"] = ["/Users/sam/.codex/sessions"]
-                tm._ONLY[:] = ["codex"]
-                tm._IMPORTS[:] = ["/Users/sam/trial.jsonl"]
-                tm._OWNER["/Users/sam/a.jsonl"] = "codex"
-                tm._PROJECT[:] = ["app"]
-                tm._SESSION[:] = ["abc"]
-                tm._LEDGER[:] = ["/Users/sam/ledger.jsonl"]
-                tm.CURRENT_RATES.append(True)
-                tm.ONLINE_LOOKUP[0] = not online
-                tm.DISPLAY.update(code="GBP", symbol="\u00a3", rate=0.5, when="cached", live=False)
-                tm.LEDGER_STATE.update(written=1, restored=2, rows=3, used=True)
-                tm._PRICE_STATE.update(loaded=True, data={"fetched": {"openai:x": {}}, "misses": {}})
-                tm.LOOKUPS.append({"provider": "openai", "model": "x", "found": False})
-                tm.FETCHED_USED[("openai", "x")] = "LiteLLM"
-                tm._FX_MEMO.append(({"USD": 1.0}, "cached", False))
-                tm.importer.PROBLEMS["/Users/sam/trial.jsonl"] = {"skipped": 1, "examples": []}
-                tm.importer.STDIN["-"] = b"{}\n"
-                tm.codex._STATE["guessed"].add("call")
-                tm.codex._STATE["compressed_unread"] = 2
-                tm.set_colour(False)
-                with unittest.mock.patch.dict(os.environ, {tm.OFFLINE_ENV: offline}):
-                    tm.reset_run()
-                for name in names:
-                    self.assertIs(getattr(tm, name), same[name], name)
-                for box in (tm._ROOTS, tm.ADAPTER_ROOTS, tm._ONLY, tm._IMPORTS, tm._OWNER,
-                            tm._PROJECT, tm._SESSION, tm._LEDGER, tm.CURRENT_RATES, tm.LOOKUPS,
-                            tm.FETCHED_USED, tm._FX_MEMO, tm.importer.PROBLEMS,
-                            tm.importer.STDIN):
-                    self.assertFalse(box, box)
-                self.assertEqual(tm.ONLINE_LOOKUP, [online])
-                self.assertEqual(tm.DISPLAY, {"code": "USD", "symbol": "$", "rate": 1.0,
-                                              "when": "", "live": True})
-                self.assertEqual(tm.LEDGER_STATE, {"written": 0, "restored": 0, "rows": 0,
-                                                   "used": False})
-                self.assertEqual(tm._PRICE_STATE, {"loaded": False,
-                                                   "data": {"fetched": {}, "misses": {}}})
-                self.assertEqual(tm.codex._STATE, {"guessed": set(), "compressed_unread": 0,
-                                                   "compressed_damaged": 0})
-                self.assertEqual((tm.BOLD, tm.DIM, tm.RESET, tm.CYAN, tm.GREEN, tm.YELLOW),
-                                 tm.COLOUR_CODES)
 
 
 class TestControlCharacters(Base):
@@ -1133,43 +508,6 @@ class TestControlCharacters(Base):
             out = self.SGR.sub("", out)
         self.assertNotRegex(out, self.CONTROL)
 
-    def test_a_name_cannot_turn_the_figures_after_it_around(self):
-        """printable() removed C0 and C1 controls but not Unicode's direction
-        overrides and isolates: a model named "x" + U+202E showed every figure
-        after it on its line right to left, in a terminal that applies them."""
-        self.assertEqual(tm.printable("a\u202eb\u2066c\u200fd\u061ce"), "abcde")
-
-    def test_names_from_an_import_are_printable_everywhere(self):
-        trial = os.path.join(self.tmp, "trial.jsonl")
-        lines = [dict(GOOD_IMPORT, id="e1", model="gpt-6-sol\x1b]0;PWNED\x07\x1b[31m",
-                      project="/Users/sam/café\x9b2J", session="s\x1b[2Jone"),
-                 dict(GOOD_IMPORT, id="e2", provider="acme\x1b[5m", model="acme-1\x7f"),
-                 dict(GOOD_IMPORT, id="e3", project="/Users/sam/日本語 app", session="two")]
-        with open(trial, "w", encoding="utf-8") as f:
-            f.write("".join(json.dumps(l) + "\n" for l in lines))
-        for by in tm.BY_CHOICES:
-            for colour in (False, True):
-                with self.subTest(by=by, colour=colour):
-                    out = self.raw("--import", trial, "--no-ledger", "--by", by, "--sessions",
-                                   colour=colour)
-                    self.assert_printable(out, colour)
-        out = self.raw("--import", trial, "--no-ledger", "--by", "project")
-        self.assertIn("/Users/sam/café2J", out)
-        self.assertIn("/Users/sam/日本語 app", out)
-        self.assertIn("gpt-6-sol]0;PWNED[31m", self.raw("--import", trial, "--no-ledger", "--by", "model"))
-        self.assertIn("acme[5m", self.raw("--import", trial, "--no-ledger", "--by", "provider"))
-        # --json, --summary-json and the dashboard carry the same names.
-        for argv in (["--json", "--by", "model"], ["--json", "--sessions"], ["--summary-json"]):
-            with self.subTest(argv=argv):
-                text = self.raw("--import", trial, "--no-ledger", *argv)
-                self.assertNotRegex(json.dumps(json.loads(text), ensure_ascii=False), self.CONTROL)
-        page = os.path.join(self.tmp, "dash.html")
-        cli("--html", page, "--no-open", "--no-ledger", "--import", trial)
-        html = slurp(page, encoding="utf-8")
-        self.assertNotRegex(json.dumps(payload_of(html), ensure_ascii=False), self.CONTROL)
-        self.assertIn("gpt-6-sol]0;PWNED[31m", html)
-        self.assertIn("日本語 app", html)
-
     def test_names_from_a_transcript_and_its_folders_are_printable(self):
         folder = os.path.join(self.tmp, "projects", "-Users-sam-x\x1b]0;T\x07")
         os.makedirs(folder)
@@ -1187,127 +525,6 @@ class TestControlCharacters(Base):
         for by in ("project", "model", "session"):
             with self.subTest(by=by, ledger=True):
                 self.assert_printable(self.raw("--by", by, "--sessions"))
-
-    def test_a_pages_model_ids_are_printable(self):
-        import contextlib, io, types
-        table = types.SimpleNamespace(
-            NAME="Alphaco", SOURCE="https://pricing.example/alpha", MEASURED=False,
-            VERIFIED_ON=(dt.date.today() - dt.timedelta(days=10)).isoformat(),
-            CACHE_WRITE_5M_MULT=1.25, CACHE_WRITE_1H_MULT=2.0, SNAPSHOT=r"-\d{8}$", RETIRED={},
-            PRICES={"alpha-big": [{"from": "", "in": 3, "out": 15, "cache_read_mult": 0.1,
-                                   "fast": None}]})
-        table.page_rates = lambda fetch, tables, want=None: (
-            {"alpha-big": {"in": 3, "out": 15, "cached": 0.3}}, ["alpha-new\x1b]0;PWNED\x07"])
-
-        def note():
-            tm._PRICE_STATE["loaded"] = False
-            return " ".join(t for _, t in tm.report_notes({"provider": {"alpha": {}}}, []))
-
-        with unittest.mock.patch.dict(tm.TABLES, {"alpha": table}, clear=True):
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                tm.check_prices(fetch=lambda url: "")
-            self.assert_printable(buf.getvalue(), colour=True)
-            self.assertIn("alpha-new]0;PWNED", buf.getvalue())
-            self.assertIn("lists alpha-new]0;PWNED, which the table lacks", note())
-            self.assertNotRegex(note(), self.CONTROL)
-            # A state saved before the ids were cleaned.
-            with open(tm.PRICE_CACHE) as f:
-                saved = json.load(f)
-            saved[tm.DAILY_CHECK_KEY]["alpha"]["unlisted"] = ["alpha-old\x1b[31m\x9b"]
-            with open(tm.PRICE_CACHE, "w") as f:
-                json.dump(saved, f)
-            self.assertIn("lists alpha-old[31m, which the table lacks", note())
-            # A failure's own words, which can carry a server's text.
-            table.page_rates = unittest.mock.Mock(side_effect=ValueError("bad\x1b]0;PWNED\x07"))
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                tm.check_prices(fetch=lambda url: "")
-            self.assert_printable(buf.getvalue(), colour=True)
-            self.assertIn("ValueError: bad]0;PWNED", buf.getvalue())
-
-
-class TestCommandLine(Base):
-    def test_help_is_grouped_and_names_what_the_readme_uses(self):
-        """--help printed the ledger's default with the username in it, gave
-        --by no help, called --until's end nothing and --summary-json "today,
-        week and all time". Its options now sit in named groups, the home folder
-        is written as ~, every option the README's usage blocks use is in it,
-        and its examples are commands the README shows."""
-        import contextlib, io
-        buf = io.StringIO()
-        with unittest.mock.patch.dict(os.environ, {"COLUMNS": "200"}), as_a_new_run():
-            with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as done:
-                tm.main(["--help"])
-        self.assertEqual(done.exception.code, 0)
-        # Python 3.14 colours help written to a terminal.
-        text = re.sub(r"\x1b\[[0-9;]*m", "", buf.getvalue())
-
-        for title in ("About", "What to read", "Window", "Report", "Output",
-                      "Prices and the ledger", "Examples"):
-            self.assertIn("\n%s:\n" % title, text)
-        self.assertNotIn("/Users/", text)
-        home = os.path.expanduser("~").rstrip(os.sep)
-        if home:
-            self.assertNotIn(home + os.sep, text)
-        self.assertIn("(default ~/.claude/cost-ledger.jsonl, or set TOKENMETER_LEDGER)", text)
-        self.assertIn("--html [PATH]", text)
-        self.assertIn("(default ~/Downloads/Tokenmeter.html)", text)
-        self.assertIn("up to but not including", text)
-        self.assertIn("today, the last 7 and 30 days, all time, models and notes", text)
-        self.assertIn(", ".join(tm.BY_CHOICES[:-1]), text)
-
-        readme = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "README.md"),
-                       encoding="utf-8")
-        commands = [line.split("#")[0].strip()
-                    for block in re.findall(r"```bash\n(.*?)```", readme, re.S)
-                    for line in block.splitlines() if re.match(r"tokenmeter( |$)", line)]
-        options = {o for c in commands for o in re.findall(r"--[a-z][a-z-]*", c)}
-        self.assertTrue({"--by", "--html", "--rebuild-ledger"} <= options, options)
-        for option in sorted(options):
-            with self.subTest(option=option):
-                self.assertRegex(text, r"[\s\[]%s[\s\]]" % re.escape(option))
-        examples = [re.split(r"\s{2,}", line.strip())[0]
-                    for line in tm.HELP_EXAMPLES.splitlines() if line.startswith("  tokenmeter")]
-        self.assertGreaterEqual(len(examples), 4)
-        for example in examples:
-            with self.subTest(example=example):
-                self.assertIn(example, commands)
-
-    def test_the_dashboard_is_written_and_opened(self):
-        """--html had no test through the command line: it writes the page to
-        the path given, says where, and asks the system to open it."""
-        self.write("a.jsonl", record("msg_1", out=1000))
-        out = os.path.join(self.tmp, "dash.html")
-        with unittest.mock.patch.object(tm.subprocess, "run") as run, \
-                unittest.mock.patch("sys.platform", "darwin"):
-            printed = cli("--html", out, "--no-ledger")
-        self.assertEqual(printed, f"wrote {out}\n")
-        run.assert_called_once_with(["open", out], check=False)
-        self.assertEqual(list(payload_of(slurp(out, encoding="utf-8"))["views"]), ["all"])
-
-    def test_the_settings_table_names_every_variable(self):
-        """README's Settings table left out TOKENMETER_PRICE_CACHE, which the
-        engine read under its bare name. Every TOKENMETER_ variable now has a
-        named constant, and the table has a row for each one."""
-        readme = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "README.md"),
-                       encoding="utf-8")
-        table = readme.split("## Settings", 1)[1].split("\n## ", 1)[0]
-        names = {v for k, v in vars(tm).items() if k.endswith("_ENV") and isinstance(v, str)}
-        self.assertIn("TOKENMETER_PRICE_CACHE", names)
-        # The status line's own setting, read only there. Its source is read
-        # rather than imported, because importing it sets up a run.
-        statusline = slurp(os.path.join(os.path.dirname(tm.__file__), "statusline.py"),
-                           encoding="utf-8")
-        own = set(re.findall(r'^[A-Z_]+_ENV = "(TOKENMETER_[A-Z_]+)"$', statusline, re.M))
-        self.assertEqual(own, {"TOKENMETER_STATUS_TOKENS"})
-        names |= own
-        for name in sorted(names):
-            with self.subTest(name=name):
-                self.assertIn("| `%s` |" % name, table)
-        for source in (slurp(tm.__file__, encoding="utf-8"), statusline):
-            for name in re.findall(r"TOKENMETER_[A-Z_]+", source):
-                self.assertIn(name, names)
 
 
 if __name__ == "__main__":

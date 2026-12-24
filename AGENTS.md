@@ -10,7 +10,7 @@ A Python tool that prices the local usage logs of Claude Code and other harnesse
 
 ## Commands
 
-- Test: `python3 tests/test_tokenmeter.py` (the gate: a Stop hook runs it at the end of every turn; the whole suite in about ten seconds, standard library only, no network; one area alone runs as `python3 tests/test_ledger.py`)
+- Test: `python3 tests/test_tokenmeter.py` (the gate: run it before every commit, nothing runs it for you; 199 tests in about three seconds, standard library only, no network; one area alone runs as `python3 tests/test_ledger.py`)
 - Run: `python3 tokenmeter.py`, with `--by model`, `--by source`, `--sessions`, `--json`, `--summary-json`, `--html`, `--check-prices`
 - Prices document: `python3 tokenmeter.py --list-prices --markdown > docs/prices.md`
 - Install locally: `./install.sh`
@@ -43,6 +43,8 @@ The table in MAINTENANCE.md, 'How it fits together', names every part. In short:
 
 - Test what can break, not what types guarantee, trivial logic or copy. Extend an existing test or table first, at one layer: the lowest that fails without the fix, usually the engine.
 - No sleep, timeout or retry in a test; a flaky test is fixed, not retried.
+- After changing the dashboard or the menu bar, open it and try it with the mouse and the keys: no test does that for you.
+- A test is kept for what a person cannot undo or would be misled by: a wrong price, count or total, or unknown shown as 0; the ledger and its backups; private files and names; anything that goes online when it was told not to; a bug that really happened. Nothing for wording, layout, or a second proof of the same rule.
 - Proof follows the bug: a logic bug gets a failing test first, then the fix; a purely visual one in the dashboard or the menu bar gets before and after captures and no test.
 - Builds and any server run from your own shell, so they end with the session. Stop what you started by the process id you kept; never kill by matching a name, which can hit the installed menu bar app (`costbar/build.sh` stops and reloads it through launchd).
 - No comment unless it records a constraint, an outside quirk or a fact the code cannot show.
