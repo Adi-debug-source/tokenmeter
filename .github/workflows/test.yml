@@ -24,7 +24,7 @@ jobs:
       - name: Tests
         run: python3 tests/test_tokenmeter.py
       - name: Menu bar app compiles
-        run: swiftc -typecheck costbar/main.swift && swiftc -typecheck costbar/icon.swift
+        run: swiftc -typecheck costbar/main.swift costbar/beads.swift && swiftc -typecheck costbar/icon.swift
       - name: Scripts parse
         run: bash -n install.sh && bash -n costbar/build.sh && bash -n costbar/install-login-item.sh
       - name: Formula parses

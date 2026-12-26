@@ -642,7 +642,7 @@ again when they move; `docs/github/about.md` has the commands.
    its process id and makes the file plain sRGB with `shoot.py --plain`.
 
    ```bash
-   swiftc -O -o costbar/costbar costbar/main.swift -framework AppKit
+   swiftc -O -o costbar/costbar costbar/main.swift costbar/beads.swift -framework AppKit
    TZ=Europe/London swift docs/screenshots/menu_shot.swift "$DEMO" docs/screenshots/menu-bar.png
    ```
 

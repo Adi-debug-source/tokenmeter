@@ -8,7 +8,7 @@ LABEL="io.github.adi-debug-source.tokenmeter"
 MANAGED=0
 launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 && MANAGED=1
 
-swiftc -O -o costbar main.swift -framework AppKit
+swiftc -O -o costbar main.swift beads.swift -framework AppKit
 
 # The icon is drawn by icon.swift rather than stored as a binary. Rebuilt only
 # when the source is newer, because compiling it costs a few seconds and it

@@ -3954,7 +3954,11 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
             "name": {claude_code.NAME: "Claude", codex.NAME: "Codex"}.get(
                 source, HOST_NAMES.get(host) or display_name("provider", host)),
             "logo": {claude_code.NAME: "claude", codex.NAME: "openai"}.get(source, host),
-            "plan": printable(reading["plan"]), "home": one["home"], "asof": reading["asof"],
+            "plan": printable(reading["plan"]), "home": one["home"], "account": one["home"].partition("-")[2],
+            "asof": reading["asof"],
+            # Said only when the limits are old enough to matter.
+            "as_of": (dt.datetime.fromtimestamp(reading["asof"]).strftime("%d %b %H:%M")
+                      if reading["asof"] and now - reading["asof"] > 2 * LIMITS_TTL else ""),
             "limits": [{"name": printable(x["name"]), "percent": int(x["percent"]), "resets_at": x["resets_at"],
                         "when": reset_text(x["name"], x["resets_at"], now)} for x in live],
             "week": {"start": start, "end": week and week["end"], "total": total,
@@ -3987,9 +3991,8 @@ def print_subscriptions(found: list) -> None:
         print(f"  {BOLD}{one['name']}{RESET}" + (f"  {DIM}{about}{RESET}" if about else ""))
         for x in one["limits"]:
             print(f"    {x['name']:<16}{x['percent']:>4}% used   {DIM}{x['when']}{RESET}")
-        if one["limits"] and time.time() - one["asof"] > 2 * LIMITS_TTL:
-            asof = dt.datetime.fromtimestamp(one["asof"]).strftime("%d %b %H:%M")
-            print(f"    {DIM}as of {asof}{RESET}")
+        if one["limits"] and one["as_of"]:
+            print(f"    {DIM}as of {one['as_of']}{RESET}")
         week = one["week"]
         title = f"Since {day(week['start'])}" if week["end"] else "Last 7 days"
         print(f"    {title:<24}{money(week['total']):>12}  {DIM}at API rates{RESET}")
