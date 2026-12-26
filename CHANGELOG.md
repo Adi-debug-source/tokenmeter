@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0, unreleased
+## 2.0.0, 26 December 2026
 
 - **Your plans at the edge of the screen.** A small logo for each plan in use,
   on whichever edge you drag it to, with a ring that fills as its tightest
