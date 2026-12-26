@@ -154,6 +154,7 @@ def measure(python: str, scale: float, runs: int) -> dict:
                "TOKENMETER_CLAUDE_PROJECTS": os.path.join(home, ".claude", "projects"),
                "TOKENMETER_LEDGER": os.path.join(home, ".claude", "cost-ledger.jsonl"),
                "TOKENMETER_PRICE_CACHE": os.path.join(tmp, "prices.json"),
+               "TOKENMETER_LIMITS_CACHE": os.path.join(tmp, "limits.json"),
                "TOKENMETER_OFFLINE": "1", "TOKENMETER_CURRENCY": "USD",
                "TOKENMETER_STATUS_TOKENS": "1",
                "CODEX_HOME": os.path.join(home, "no-codex"),

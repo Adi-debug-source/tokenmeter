@@ -18,7 +18,7 @@ import math
 import os
 import re
 
-from .common import home_note, left_out, parse_time
+from .common import home_note, left_out, other_homes, parse_time
 
 NAME = "claude-code"
 LABEL = "Claude Code"
@@ -63,7 +63,16 @@ def default_roots() -> list:
     base = os.environ.get(CONFIG_ENV)
     if base is None or _unfollowed() is not None:
         base = os.path.expanduser(DEFAULT_CONFIG)
-    return [os.path.join(base, "projects")]
+    return [os.path.join(base, "projects")] + [os.path.join(os.path.expanduser(h), "projects") for h in homes()]
+
+
+def homes() -> list:
+    """The configuration folders of further accounts, as "~/.claude-work":
+    Claude Code's documentation has each account given a CLAUDE_CONFIG_DIR of
+    its own, named so. None when the variable says which one to read."""
+    if os.environ.get(CONFIG_ENV) is not None and _unfollowed() is None:
+        return []
+    return other_homes(DEFAULT_CONFIG, "projects")
 
 
 # Whether this scan read a transcript inside the default projects folder,

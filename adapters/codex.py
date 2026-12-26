@@ -112,7 +112,7 @@ import shutil
 import subprocess
 
 from .claude_code import project_matches
-from .common import left_out, parse_time, texts, usage, whole
+from .common import left_out, other_homes, parse_time, texts, usage, whole
 
 NAME = "codex"
 LABEL = "Codex"
@@ -168,7 +168,16 @@ def default_roots() -> list:
     home = os.environ.get("CODEX_HOME", "")
     if not home or _unfollowed_home():
         home = os.path.expanduser("~/.codex")
-    return [os.path.join(home, "sessions"), os.path.join(home, "archived_sessions")]
+    return [os.path.join(os.path.expanduser(h), d) for h in [home] + homes()
+            for d in ("sessions", "archived_sessions")]
+
+
+def homes() -> list:
+    """The folders of further accounts beside ~/.codex, as "~/.codex-work".
+    None when CODEX_HOME says which one to read."""
+    if os.environ.get("CODEX_HOME") and not _unfollowed_home():
+        return []
+    return other_homes("~/.codex", "sessions")
 
 
 def _first_meta(path: str) -> dict:

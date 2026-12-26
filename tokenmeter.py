@@ -42,11 +42,13 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zlib
 from collections import defaultdict
 
+import limits
 from adapters import ADAPTERS, ALL as ALL_SOURCES
 from adapters import claude_code, codex, importer
 from adapters.common import LEFT_OUT, left_out, parse_time
@@ -58,7 +60,7 @@ __version__ = "1.6.0"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-PROJECTS_DIR = claude_code.default_roots()[0]
+PROJECTS_DIRS = claude_code.default_roots()
 
 # The folders to read instead of the default, so two machines can be counted
 # as one history by naming both. Colon separated, the same shape as PATH.
@@ -84,7 +86,7 @@ def projects_dirs() -> list:
     raw = os.environ.get(PROJECTS_ENV, "")
     if raw.strip():
         return [os.path.expanduser(p) for p in raw.split(os.pathsep) if p.strip()]
-    return [PROJECTS_DIR]
+    return list(PROJECTS_DIRS)
 
 
 # Folders to read per adapter, when something other than its default is
@@ -97,6 +99,8 @@ _IMPORTS: list = []
 # Which adapter produced each file this run, so a path always goes back to the
 # reader that found it.
 _OWNER: dict = {}
+# The folders of further accounts, by adapter: see _homes().
+_HOMES: dict = {}
 # --project and --session. Files are filtered on the way in where the path
 # says enough, and every call is filtered again on the way out, because calls
 # restored from the ledger have no file. Before this second filter, a single
@@ -509,6 +513,9 @@ def maker_names(events) -> None:
         recorded = (ev.get("source") or "", ev["provider"], ev["model"])
         if recorded not in names:
             names[recorded] = maker_name(*recorded)
+        # Who served the call, which its price no longer says: OpenRouter's
+        # kimi-k3 is priced as Moonshot's.
+        ev["via"] = ev["provider"]
         ev["provider"], ev["model"] = names[recorded]
 
 
@@ -1054,6 +1061,7 @@ def merge(best: dict, key, ev: dict) -> None:
             for field in ATTRIBUTION:
                 prev[field] = ev[field]
             prev["_end"] = ev.get("_end")
+            prev["home"] = ev.get("home", "")
         return
     ev["_size"] = size
     best[key] = ev
@@ -1234,6 +1242,7 @@ _LEDGER: list = []
 #   in input           o  output           r  cache read
 #   w5 5-minute write  w1 1-hour write     th thinking   s  web searches
 #   pv provider, when not "anthropic"      a  source, when not "claude-code"
+#   h  the account's folder, when not the harness's own
 
 
 def ledger_path() -> str:
@@ -1244,7 +1253,7 @@ def ledger_path() -> str:
 
 
 def usage_to_row(mid, when, model, project, session, usage,
-                 provider=DEFAULT_PROVIDER, source=claude_code.NAME) -> dict:
+                 provider=DEFAULT_PROVIDER, source=claude_code.NAME, home="") -> dict:
     """One call, as it is written to the ledger."""
     w5, w1 = cache_writes(usage)
     row = {
@@ -1267,6 +1276,8 @@ def usage_to_row(mid, when, model, project, session, usage,
         row["pv"] = provider
     if source and source != claude_code.NAME:
         row["a"] = source
+    if home:
+        row["h"] = home
     return {k: v for k, v in row.items() if v not in (0, "")}
 
 
@@ -1612,7 +1623,7 @@ def read_records(adapter, path: str) -> list:
         if saved is not None:
             claude_code.reading(path)
             left_out(adapter.NAME, saved[0])
-            return saved[1]
+            return at_home(adapter, path, saved[1])
     before = LEFT_OUT.get(adapter.NAME, 0)
     found = []
     for key, ev in adapter.records(path):
@@ -1622,7 +1633,24 @@ def read_records(adapter, path: str) -> list:
             left_out(adapter.NAME)
     if stamp:
         scan_store(path, stamp, LEFT_OUT.get(adapter.NAME, 0) - before, found)
+    return at_home(adapter, path, found)
+
+
+def at_home(adapter, path: str, found: list) -> list:
+    """One file's calls, marked with the folder of the further account they
+    were made with, if it is in one (homes() in the adapters)."""
+    for home in _homes(adapter):
+        if path.startswith(os.path.join(os.path.expanduser(home), "")):
+            for _, ev in found:
+                ev["home"] = home
     return found
+
+
+def _homes(adapter) -> list:
+    """The adapter's further accounts, looked for once a run."""
+    if adapter.NAME not in _HOMES:
+        _HOMES[adapter.NAME] = adapter.homes() if hasattr(adapter, "homes") else []
+    return _HOMES[adapter.NAME]
 
 
 # ---------------------------------------------------------------- the scan cache
@@ -1802,7 +1830,7 @@ def reconcile_ledger(best: dict, known: dict | None = None) -> tuple:
             new += row is None
             fresh.append(usage_to_row(mid, ev["when"], ev["model"],
                                       ev["project"], ev["session"], ev["_usage"],
-                                      ev["provider"], ev["source"]))
+                                      ev["provider"], ev["source"], ev.get("home", "")))
     written = append_ledger(fresh)
     # What the ledger holds now, not before this run wrote to it: a first run
     # used to report "ledger holds 0" having just written every call there.
@@ -1842,6 +1870,7 @@ def ledger_event(row: dict) -> dict:
         "cwd": "",
         "sidechain": False,
         "source": row.get("a", claude_code.NAME),
+        "home": row["h"] if isinstance(row.get("h"), str) else "",
         "_usage": row_to_usage(row),
         "_size": row_size(row),
     }
@@ -1993,6 +2022,23 @@ ROLLUPS = {"week": week_of, "month": month_of}
 BY_CHOICES = ("project", "model", "day", "week", "month", "session", "hour", "weekday",
               "source", "provider")
 
+# Subscriptions reset at a time of day, not at midnight, so their spend is
+# kept by ten minutes, the finest step Claude's reset times have been seen in.
+SLOT_SECONDS = 600
+
+
+def subscription_of(ev: dict) -> str:
+    """Whose bill a priced call is on: "claude-code" or "codex", with the
+    folder of a further account after a colon, or "host:" and the provider
+    that served it for any other harness. "" for a call neither plan covers,
+    another maker's model run through Claude Code or Codex."""
+    source, home = ev["source"], ev.get("home") or ""
+    if source in (claude_code.NAME, codex.NAME):
+        if ev["provider"] != ADAPTERS[source].PROVIDER or (source == claude_code.NAME and "claude" not in ev["model"]):
+            return ""
+        return f"{source}:{home}" if home else source
+    return f"host:{ev.get('via') or ev['provider']}"
+
 
 class _Tally:
     """One view's figures, built up one priced call at a time: the whole run,
@@ -2025,6 +2071,9 @@ class _Tally:
         self.unknown = set()
         # Models priced from a rate looked up online: (provider, model) -> source.
         self.fetched = {}
+        # (SLOT_SECONDS since 1970, subscription, model) -> cost, for the
+        # windows a subscription resets on, which are not whole days.
+        self.slots = defaultdict(float)
 
     def add(self, ev):
         g = self.groups
@@ -2048,6 +2097,8 @@ class _Tally:
             add_to_row(g["day_provider"][(day, ev["provider"])], ev)
             add_to_row(g["hour"]["%02d" % local.hour], ev)
             add_to_row(g["weekday"][str(local.weekday())], ev)
+            self.slots[(int(ev["when"].timestamp() // SLOT_SECONDS), subscription_of(ev), ev["model"])] += sum(
+                ev["cost"][c] for c in COMPONENTS)
         if ev["cost"]["_unknown_model"]:
             self.unknown.add(unknown_label(ev["model"], ev["provider"]))
         elif ev["cost"]["_fetched"]:
@@ -2066,6 +2117,8 @@ class _Tally:
         for name, rows in other.groups.items():
             for key, row in rows.items():
                 add_rows(self.groups[name][key], row)
+        for key, cost in other.slots.items():
+            self.slots[key] += cost
         self.unknown |= other.unknown
         self.fetched.update(other.fetched)
         for sid, theirs in other.meta.items():
@@ -2252,6 +2305,7 @@ def _from_settled(paths):
             part.groups[name].update((tuple(k) if isinstance(k, list) else k, v) for k, v in rows)
         part.meta = {sid: {"project": project, "cwd": cwd, "first": when(first), "last": when(last)}
                      for sid, project, cwd, first, last in saved["meta"]}
+        part.slots.update((tuple(key), cost) for key, cost in saved["slots"])
         part.unknown = set(saved["unknown"])
         part.fetched = {(provider, model): via for provider, model, via in saved["fetched"]}
     looked_up = resolve_prices([(ev["provider"], ev["model"]) for ev in best.values()]
@@ -2336,6 +2390,7 @@ def _recount(paths) -> dict:
                 "overall": part.overall, "groups": {name: list(g.items()) for name, g in part.groups.items()},
                 "meta": [[sid, m["project"], m["cwd"], *(m[k] and m[k].isoformat() for k in ("first", "last"))]
                          for sid, m in part.meta.items()],
+                "slots": list(part.slots.items()),
                 "unknown": sorted(part.unknown), "fetched": [[*pair, via] for pair, via in part.fetched.items()],
             } for source, part in parts.items()},
         }, ids)
@@ -3679,7 +3734,7 @@ def rebuild_ledger(paths) -> None:
     best = scan_transcripts(paths)
 
     rows = [usage_to_row(mid, ev["when"], ev["model"], ev["project"],
-                         ev["session"], ev["_usage"], ev["provider"], ev["source"])
+                         ev["session"], ev["_usage"], ev["provider"], ev["source"], ev.get("home", ""))
             for mid, ev in best.items()]
     rows.sort(key=lambda r: (r.get("t", ""), r.get("i", "")))
     lost = set(had) - set(best)
@@ -3722,7 +3777,234 @@ def rebuild_ledger(paths) -> None:
     print()
 
 
-def summary(ledger: bool = True, plan: float = 0.0) -> dict:
+# ---------------------------------------------------------------- subscriptions
+#
+# Each subscription's limits, as its own tool reports them (limits.py), beside
+# what the same weekly window would have cost at API rates. The windows seen
+# so far are kept in LIMITS_CACHE, because no log says when a week began: with
+# that file gone, past weeks start again from the current one.
+
+LIMITS_CACHE_ENV = "TOKENMETER_LIMITS_CACHE"
+LIMITS_CACHE = os.environ.get(LIMITS_CACHE_ENV) or os.path.join(HERE, ".limits.json")
+# Asking starts Claude Code for half a second, so not on every refresh.
+LIMITS_TTL = 300
+WEEK = 7 * 86400
+# Below this much of a week a whole-number percentage is too coarse to
+# divide by.
+SHARE_FLOOR = 5
+HOST_NAMES = {"openrouter": "OpenRouter", "github-copilot": "GitHub Copilot", "opencode": "OpenCode Zen"}
+
+
+def _saved_limits() -> dict:
+    """{subscription: {"reading", "who", "asked", "weeks"}}, as last saved."""
+    try:
+        with open(LIMITS_CACHE, encoding="utf-8") as f:
+            saved = json.load(f, parse_constant=_no_constant)
+        return {key: {"reading": one["reading"], "who": str(one["who"]), "asked": float(one["asked"]),
+                      "weeks": [{"who": str(w["who"]), "start": float(w["start"]), "end": float(w["end"]),
+                                 "percent": float(w["percent"])} for w in one["weeks"]]}
+                for key, one in saved.items()}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {}
+
+
+def follow_week(weeks: list, reading: dict, who: str) -> None:
+    """Note the weekly window a reading is in. The same window seen again
+    takes the newer percentage; a new one is added, and ends the one before
+    it where the two overlap, as when a reset came early."""
+    week = next((x for x in reading["limits"] if x["name"] == "Week" and x["resets_at"]), None)
+    if week is None:
+        return
+    end, percent = week["resets_at"], week["percent"]
+    last = next((w for w in reversed(weeks) if w["who"] == who), None)
+    # A window's end is given a little differently from one answer to the next.
+    if last and abs(last["end"] - end) < 3600:
+        last["percent"] = percent
+    elif last is None or end > last["end"]:
+        if last:
+            last["end"] = min(last["end"], end - WEEK)
+        weeks.append({"who": who, "start": end - WEEK, "end": end, "percent": percent})
+
+
+def read_limits(ask: bool, now: float) -> dict:
+    """Every Claude and Codex account found on this Mac with its newest limits:
+    {subscription: {"reading", "who", "asked", "weeks", "home"}}. ask starts
+    Claude Code for them, at most every LIMITS_TTL seconds and never offline."""
+    saved, out = _saved_limits(), {}
+    was = json.dumps(saved)
+    for adapter in (claude_code, codex):
+        if adapter.NAME not in active_adapters(every=True):
+            continue
+        for home in [""] + _homes(adapter):
+            key = f"{adapter.NAME}:{home}" if home else adapter.NAME
+            who = limits.claude_account(home) if adapter is claude_code else ""
+            one = saved.get(key) or {"reading": None, "who": who, "asked": 0.0, "weeks": []}
+            found = [one["reading"]] if one["who"] == who else []
+            if adapter is claude_code:
+                found.append(limits.claude_saved(home))
+                if ask and ONLINE_LOOKUP[0] and who and not 0 <= now - one["asked"] < LIMITS_TTL:
+                    one["asked"] = now
+                    found.append(limits.claude_asked(home, now))
+            else:
+                base = os.path.join(os.path.expanduser(home), "") if home else ""
+                found.append(limits.codex_logged([r for r in adapter_roots(adapter.NAME) if r.startswith(base)
+                                                  and (home or not any(r.startswith(os.path.expanduser(h) + os.sep)
+                                                                       for h in _homes(adapter)))]))
+            # The newest, and of two as old the one read last.
+            reading = max(filter(None, reversed(found)), key=lambda r: r["asof"], default=None)
+            if reading:
+                follow_week(one["weeks"], reading, who)
+            out[key] = dict(one, reading=reading, who=who)
+    if json.dumps(out) != was:
+        _save_limits(out)
+    for key in out:
+        out[key]["home"] = key.partition(":")[2]
+    return out
+
+
+def _save_limits(accounts: dict) -> None:
+    """Swapped in whole: the weeks in it are written down nowhere else."""
+    new = None
+    try:
+        fd, new = tempfile.mkstemp(dir=os.path.dirname(LIMITS_CACHE), prefix=".limits.", suffix=".tmp")
+        with open(fd, "w", encoding="utf-8") as f:
+            json.dump(accounts, f)
+        os.replace(new, LIMITS_CACHE)
+    except (OSError, ValueError):
+        if new and os.path.exists(new):
+            os.remove(new)
+
+
+def reset_text(name: str, resets_at, now: float) -> str:
+    """When a limit starts again: "2h 14m left" for one of a few hours, the
+    day and time for a longer one."""
+    if not resets_at:
+        return ""
+    if name.endswith("h"):
+        minutes = max(1, math.ceil((resets_at - now) / 60))
+        return f"{minutes // 60}h {minutes % 60:02d}m left" if minutes >= 60 else f"{minutes} min left"
+    return dt.datetime.fromtimestamp(resets_at).strftime("%a %H:%M")
+
+
+def short_model(model: str) -> str:
+    """"Opus 5.6" for claude-opus-5-6, any other maker's id as it is."""
+    m = re.fullmatch(r"claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?", model)
+    return f"{m[1].capitalize()} {m[2]}{'.' + m[3] if m[3] else ''}" if m else model
+
+
+def top_models(models: list) -> list:
+    """A week's models for a small card: all of up to four, else the dearest
+    three and the rest as one."""
+    named = [dict(m, name=short_model(m["name"])) for m in models]
+    if len(named) <= 4:
+        return named
+    rest = named[3:]
+    return named[:3] + [{"name": f"{len(rest)} others", "total": sum(m["total"] for m in rest),
+                         "share": sum(m["share"] for m in rest)}]
+
+
+def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = False) -> list:
+    """Every subscription in use, as the menu bar app's beads and
+    --subscriptions show it: its limits, what its week so far would have cost
+    at API rates and by which models, and its weeks before.
+
+    A Claude or Codex account is listed while it has limits or was used in
+    the last 7 days, anything else while it was used in them. The week runs
+    from the weekly reset; without one it is the last 7 days, and "end" is
+    None. "shared" says the folder's calls include another account's, which
+    no log keeps apart."""
+    # Two folders signed in to one account, a copy among them, are one.
+    first: dict = {}
+    same = {key: first.setdefault(one["who"], key) if one["who"] else key for key, one in accounts.items()}
+    calls = defaultdict(list)
+    for (slot, key, model), cost in slots.items():
+        calls[same.get(key, key)].append((slot * SLOT_SECONDS, model, cost))
+
+    def spent(key, start, end=math.inf):
+        by = defaultdict(float)
+        # A window that begins inside ten minutes has all of them.
+        start = start // SLOT_SECONDS * SLOT_SECONDS
+        end = end if end == math.inf else end // SLOT_SECONDS * SLOT_SECONDS
+        for when, model, cost in calls[key]:
+            if start <= when < end:
+                by[model] += cost
+        return by
+
+    out = []
+    hosts = sorted(k for k in list(calls) if k.startswith("host:"))
+    for key in [k for k in accounts if same[k] == k] + hosts:
+        one = accounts.get(key) or {"reading": None, "who": "", "weeks": [], "home": ""}
+        reading = one["reading"] or {"plan": "", "asof": None, "limits": [], "own_percent": None}
+        # A window that has ended says nothing about the one after it.
+        live = [x for x in reading["limits"] if not x["resets_at"] or x["resets_at"] > now]
+        mine = [w for w in one["weeks"] if w["who"] == one["who"]]
+        week = mine[-1] if mine and mine[-1]["end"] > now else None
+        start = week["start"] if week else now - WEEK
+        by = spent(key, start)
+        total = sum(by.values())
+        if not live and not total:
+            continue
+        source, host = key.partition(":")[0], key[5:]
+        part = reading["own_percent"] if source == claude_code.NAME else week and week["percent"]
+        before = [w for w in mine if w is not week]
+        models = [{"name": m, "total": c, "share": c / total if total else 0.0}
+                  for m, c in sorted(by.items(), key=lambda mc: -mc[1])]
+        out.append({
+            "id": key,
+            "name": {claude_code.NAME: "Claude", codex.NAME: "Codex"}.get(
+                source, HOST_NAMES.get(host) or display_name("provider", host)),
+            "logo": {claude_code.NAME: "claude", codex.NAME: "openai"}.get(source, host),
+            "plan": printable(reading["plan"]), "home": one["home"], "asof": reading["asof"],
+            "limits": [{"name": printable(x["name"]), "percent": int(x["percent"]), "resets_at": x["resets_at"],
+                        "when": reset_text(x["name"], x["resets_at"], now)} for x in live],
+            "week": {"start": start, "end": week and week["end"], "total": total,
+                     "per_percent": total / part if week and part and part >= SHARE_FLOOR else None,
+                     "models": models, "top": top_models(models)},
+            "weeks": [{"start": w["start"], "end": w["end"], "percent": int(w["percent"]),
+                       "total": sum(spent(key, w["start"], w["end"]).values())}
+                      for w in (before if every_week else before[-1:])][::-1],
+            "shared": any(w["who"] != one["who"] and w["end"] > start for w in one["weeks"]),
+        })
+    return out
+
+
+def subscription_report(paths, ask: bool) -> list:
+    """subscriptions() with every past week, for --subscriptions."""
+    now = time.time()
+    return subscriptions(settled_tally(paths)[0].slots, read_limits(ask, now), now, every_week=True)
+
+
+def print_subscriptions(found: list) -> None:
+    """--subscriptions, in the terminal."""
+    def day(t):
+        return dt.datetime.fromtimestamp(t).strftime("%d %b %Y")
+
+    print()
+    if not found:
+        print("  No subscription found: no Claude or Codex limits, and nothing used in the last 7 days.")
+    for one in found:
+        about = " · ".join(filter(None, [one["plan"], one["home"]]))
+        print(f"  {BOLD}{one['name']}{RESET}" + (f"  {DIM}{about}{RESET}" if about else ""))
+        for x in one["limits"]:
+            print(f"    {x['name']:<16}{x['percent']:>4}% used   {DIM}{x['when']}{RESET}")
+        if one["limits"] and time.time() - one["asof"] > 2 * LIMITS_TTL:
+            asof = dt.datetime.fromtimestamp(one["asof"]).strftime("%d %b %H:%M")
+            print(f"    {DIM}as of {asof}{RESET}")
+        week = one["week"]
+        title = f"Since {day(week['start'])}" if week["end"] else "Last 7 days"
+        print(f"    {title:<24}{money(week['total']):>12}  {DIM}at API rates{RESET}")
+        for m in week["models"]:
+            print(f"      {DIM}{m['name']:<22}{RESET}{money(m['total']):>12}  {DIM}{m['share'] * 100:.0f}%{RESET}")
+        if week["per_percent"]:
+            print(f"    {'1% of the week, about':<24}{money(week['per_percent']):>12}")
+        if one["shared"]:
+            print(f"    {YELLOW}includes every account used in this folder{RESET}")
+        for w in one["weeks"]:
+            print(f"    {DIM}{day(w['start'])} to {day(w['end'])}{RESET}{money(w['total']):>12}  {DIM}{w['percent']}% used{RESET}")
+        print()
+
+
+def summary(ledger: bool = True, plan: float = 0.0, ask: bool = False) -> dict:
     """Everything the menu bar needs, from a single pass over the logs.
 
     Always today, the last 7 and 30 days and all time, in dollars with the
@@ -3733,10 +4015,13 @@ def summary(ledger: bool = True, plan: float = 0.0) -> dict:
     first run, the notes start with where it looked (first_run_note()).
     """
     paths = transcripts()
-    if whole_history(ledger):
-        overall, groups, _meta, unknown = settled_tally(paths)[0].result()
-    else:
-        overall, groups, _meta, unknown = collect(paths, ledger=ledger)
+    now, accounts = time.time(), {}
+    # Beside the count, which takes about as long as Claude Code's answer.
+    reader = threading.Thread(target=lambda: accounts.update(read_limits(ask, now)))
+    reader.start()
+    whole = settled_tally(paths)[0] if whole_history(ledger) else collect_views(paths, ledger=ledger)[0]
+    overall, groups, _meta, unknown = whole.result()
+    reader.join()
     # Asked once: it was asked three times, a fetch each when the network was down.
     rates, rate_when, rate_live = fx_rates()
 
@@ -3811,6 +4096,7 @@ def summary(ledger: bool = True, plan: float = 0.0) -> dict:
         "unverified_share": unverified_share,
         "generated": dt.datetime.now().isoformat(timespec="seconds"),
         "plan": plan_value(groups, plan),
+        "subscriptions": subscriptions(whole.slots, accounts, now),
     }
 
 
@@ -4459,7 +4745,7 @@ def reset_run() -> None:
     codes are strings, so they are bound afresh; nothing imports them.
     """
     for value in (_ROOTS, ADAPTER_ROOTS, _ONLY, _IMPORTS, _OWNER, _PROJECT, _SESSION, _UNDER, _LEDGER,
-                  CURRENT_RATES, LOOKUPS, FETCHED_USED, _FX_MEMO, importer.PROBLEMS,
+                  CURRENT_RATES, LOOKUPS, FETCHED_USED, _FX_MEMO, _HOMES, importer.PROBLEMS,
                   importer.STDIN):
         value.clear()
     ONLINE_LOOKUP[0] = online_by_default()
@@ -4540,6 +4826,8 @@ def build_parser() -> argparse.ArgumentParser:
                              f"{BY_CHOICES[-1]}; source is the harness, and a week runs "
                              "Monday to Sunday")
     report.add_argument("--sessions", action="store_true", help="list the dearest sessions")
+    report.add_argument("--subscriptions", action="store_true",
+                        help="each Claude and Codex plan's limits, and each week at API rates")
     report.add_argument("--plan", default="", metavar="AMOUNT",
                         help="what you pay a month for your plan, such as 30 or '25 GBP': adds "
                              "this month's use at API rates beside it")
@@ -4557,6 +4845,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "folder, the default is Tokenmeter.html in the current folder")
     output.add_argument("--no-open", action="store_true",
                         help="with --html, write the dashboard without opening it")
+    output.add_argument("--limits", action="store_true", help=argparse.SUPPRESS)
     output.add_argument("--summary-json", action="store_true",
                         help="everything the menu bar shows, as JSON: today, the last 7 "
                              "and 30 days, all time, models and notes")
@@ -4603,6 +4892,12 @@ def apply_options(args) -> None:
         if clash:
             sys.exit("--summary-json always covers today, the last 7 and 30 days and "
                      f"all time; run it without {join_words(clash)}")
+    if args.subscriptions:
+        clash = flags_given(args, "--since", "--until", "--period", "--project", "--session", "--adapter",
+                            "--by", "--sessions", "--plan", "--html", "--no-ledger", "--current-rates")
+        clash += ["--import"] if args.imports else []
+        if clash:
+            sys.exit(f"--subscriptions has weeks of its own; run it without {join_words(clash)}")
     if args.plan:
         clash = flags_given(args, "--since", "--until", "--period", "--project", "--session",
                             "--adapter", "--html", "--rebuild-ledger")
@@ -4827,7 +5122,7 @@ def main(argv=None) -> None:
     # converts for itself, so the display currency plays no part here and a
     # mistyped TOKENMETER_CURRENCY cannot blank it.
     if args.summary_json:
-        print(json.dumps(summary(ledger=not args.no_ledger, plan=plan_price(args))))
+        print(json.dumps(summary(ledger=not args.no_ledger, plan=plan_price(args), ask=args.limits)))
         # After the output, and at most once a day: see daily_price_check().
         daily_price_check()
         return
@@ -4843,6 +5138,11 @@ def main(argv=None) -> None:
     paths, session_label = logs_to_read(args, project)
     if args.rebuild_ledger:
         rebuild_ledger(paths)
+        return
+
+    if args.subscriptions:
+        found = subscription_report(paths, ask=True)
+        print(json.dumps(found)) if args.json else print_subscriptions(found)
         return
 
     since, until = report_window(args)
