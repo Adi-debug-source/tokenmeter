@@ -22,6 +22,9 @@ Standard library only, no network, about ten seconds. It must pass.
 - **Arithmetic lives in `tokenmeter.py` and nowhere else.** A reader never prices, a price table never adds up, and the faces only display.
 - **A rate change is a new dated row.** The old row is never edited, so history keeps the price it was charged at.
 - **Python 3.9 and up, no packages.**
+- **The least code that does the job.** No option, layer or helper the change does not need, and no tidying of code it does not touch. A pull request that works but is bloated will be sent back or declined.
+- **You can explain every line,** whether you or a tool wrote it.
+- **A test is never removed or loosened to get a pass.** If one has to change, say which and why.
 - **One change per pull request,** titled in the conventional form with plain words: `fix(dashboard): the chart's tooltip sits beside the bar`.
 
 [MAINTENANCE.md](MAINTENANCE.md) has the rest: how the parts fit together, the ledger, releases and the screenshots.
