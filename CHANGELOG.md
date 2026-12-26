@@ -10,7 +10,7 @@
   so does one with a window or a filter. Every figure was the same on that
   history, but for the last digits of a fraction of a cent.
 - The tests keep what guards the figures, the ledger, private files and the
-  network: 213, down from 771.
+  network: 212, down from 771.
 
 ## 1.5.1, 26 December 2026
 

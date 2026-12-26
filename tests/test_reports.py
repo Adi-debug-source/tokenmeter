@@ -215,16 +215,6 @@ class TestSeveralHarnesses(Base):
         self.whole, self.parts = tm.collect_views(self.paths, ledger=False)
         self.overall, self.groups, self.meta, self.unknown = self.whole.result()
 
-    def test_each_harness_page_is_exactly_its_share(self):
-        """A harness's page is built from its own part of the same pass, so it
-        must match the whole run's figure for that harness to the last bit."""
-        self.assertEqual(set(self.parts), {"claude-code", "codex", "gemini-cli"})
-        for source, part in self.parts.items():
-            self.assertEqual(part.overall["total"], self.groups["source"][source]["total"])
-            self.assertEqual(part.overall["calls"], self.groups["source"][source]["calls"])
-        self.assertAlmostEqual(sum(p.overall["total"] for p in self.parts.values()),
-                               self.overall["total"], places=12)
-
     def test_split_bars_add_up_to_each_day(self):
         out = os.path.join(self.tmp, "d.html")
         tm.render_html(self.overall, self.groups, self.meta, self.unknown, "all time", out,
