@@ -43,7 +43,7 @@ The last line splits the same total by where its calls are now. Deleting a sessi
 
 The dashboard gives the total in a tile beside the API calls, with the fresh tokens under it. When the ledger holds calls no transcript has any more, a note under the tiles gives the same kept and on-disk split, and why: deleted sessions take their transcripts with them, and Tokenmeter keeps the record. The Tokens view of its Spend over time chart counts each day the same way, the days only the ledger still has included.
 
-The status line can give today's total beside today's cost, `$4.56 · 1.20M today`, when `TOKENMETER_STATUS_TOKENS` is set to `1` (see [Settings](../README.md#settings)). The menu bar's Show Tokens switch, in its Preferences window, gives each period's total beside its cost: in the menu bar for the period shown, `$4.56 · 1.20M`, and on the menu's four period rows, the tokens grey beside each cost and lined up.
+The status line can give today's total beside today's cost, `$4.56 · 1.20M today`, when `TOKENMETER_STATUS_TOKENS` is set to `1` (see [Every setting](commands-and-settings.md#every-setting)). The menu bar's Show Tokens switch, in its Preferences window, gives each period's total beside its cost: in the menu bar for the period shown, `$4.56 · 1.20M`, and on the menu's four period rows, the tokens grey beside each cost and lined up.
 
 Flipping it changes the menu bar and the rows at once. The status line's setting and the menu bar's switch are both off unless asked for, so each is otherwise exactly as it was.
 
@@ -76,6 +76,10 @@ A session that spawns subagents costs more because every subagent makes its own 
 
 `--json` gives a script the same run: the totals with their components and tokens, the version, the window, the covered line, the notes, any model with no price, the cost without cache reads, and the tokens on disk and held only by the ledger. Each tokens object gives every kind of token and then the total and fresh tokens (see [Total tokens](#total-tokens)). With `--by` or `--sessions` it adds the groups or the dearest sessions, in the terminal's order. New keys are only ever added, so a script written for an older version keeps working.
 
+## Speed
+
+It is quick enough for the menu bar to run every 90 seconds. A refresh keeps the total of every call that can no longer change and adds only the transcripts in use, so on a history of 151,000 calls in 6 GB of transcripts it takes about half a second where counting everything takes 8, and every figure, note and ledger row comes out the same. An all-time report and the dashboard start from the same total. Each new day, and anything that could change an old call, still counts everything. `python3 tests/bench.py` measures it on an invented history of the same shape.
+
 ## Next to other counters
 
-Why the figures differ from Claude Code's Stats tab and from the Claude app, and what 'all time' covers, are answered in the [README](../README.md#questions).
+Why the figures differ from Claude Code's Stats tab and from the Claude app, and what 'all time' covers, are answered in [Questions](questions.md).

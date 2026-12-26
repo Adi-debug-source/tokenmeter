@@ -81,7 +81,7 @@ them into rows, one per dated price.
    model under another id, add the spelling to `names.py` (below).
 6. Regenerate `docs/prices.md` with
    `python3 tokenmeter.py --list-prices --markdown > docs/prices.md`, and give
-   the provider its row in the README's price table: its models, any retired,
+   the provider its row in `docs/accuracy.md`'s price table: its models, any retired,
    the date its page was checked, and whether it was measured against real
    bills. Tests in `tests/test_prices_pinned.py` fail until both match the
    tables.
@@ -108,7 +108,7 @@ the day the later price began, with its figures unchanged.
 
 Then add its line to `tests/pinned_rates.txt`, typed from the page, and update
 `VERIFIED_ON`, `docs/prices.md` and the
-provider's row in the README's price table, as in step 6 above.
+provider's row in `docs/accuracy.md`'s price table, as in step 6 above.
 
 A web search rate works the same way. When a provider starts charging, or
 changes its charge, add an entry to `WEB_SEARCH_RATES` from the instant in
@@ -134,7 +134,7 @@ charged.
 the provider's own deprecation notice or changelog. If it was retired at its
 existing price, keep its row, so older usage is still priced, and add it to
 `RETIRED` with the retirement date and a comment naming the source. The
-README's price table counts it as retired, as in '12 (3 retired)'. If it was
+price table in `docs/accuracy.md` counts it as retired, as in '12 (3 retired)'. If it was
 renamed, add the new name instead. Never delete a row that history still uses.
 
 ## Checking a table is still right

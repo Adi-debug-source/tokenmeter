@@ -68,15 +68,13 @@ One engine works everything out, and four faces show it.
 
 <img src="docs/screenshots/menu-bar.png" alt="The menu bar app's menu" width="340" align="right">
 
-The running figure, always visible, refreshed every 90 seconds, and a short menu under it: today, the last 7 days, the last 30 and all time, each with its tokens beside it if you like. Click one to put it in the menu bar.
+The running figure, always visible, refreshed every 90 seconds. Click it for today, the last 7 days, the last 30 and all time, and tick the one to show.
 
-- **Caching saved** says in one line what caching was worth, all time.
-- **What your plan is worth**, once you type what you pay a month in Preferences: this month's use at API rates, what you pay and how many times over it is. Nothing is looked up and no account is needed.
-- **A warning row** appears only when a note needs attention, such as unverified readers carrying a real share of the total or a price page that no longer matches for a model you have used. Every note is in its submenu and on the dashboard.
-- **Where Today Went** follows the period you ticked: its cost split into cache writes, cache reads, output and input, in the dashboard's colours, then the all-time split by model. **Break Down By** inside it switches that to harness or provider.
-- **Preferences** (Cmd+comma) holds the currency, one of seven, your monthly plan's price if you want it compared, Show Tokens, and the switch for the logos described next.
-
-The image is the real app running against the demo history.
+- **Caching saved** says what caching was worth, all time.
+- **What your plan is worth** sets this month's use at API rates against what you pay, once you type that in.
+- **A warning row** appears only when a figure needs attention.
+- **Where Today Went** splits the cost by cache writes, cache reads, output and input, then by model, harness or provider.
+- **Preferences** holds the currency, one of seven, and the switches.
 
 <br clear="right">
 
@@ -84,14 +82,13 @@ The image is the real app running against the demo history.
 
 <img src="docs/screenshots/beads.png" alt="A card open beside four logos on the screen's edge: Claude's three limits, and what the week would have cost by model" width="340" align="right">
 
-A small logo for each plan in use, on whichever edge of the screen you drag it to. The ring round a logo fills as that plan's tightest limit does. Point at one and a card grows out of it:
+A small logo for each plan in use, on whichever edge you drag it to. The ring round it fills as that plan's tightest limit does. Point at one for its card:
 
-- **How much of each limit is used**, and when it starts again: the five hours, the week, and a model's own weekly limit when the plan has one.
-- **What this week would have cost at API rates**, from one weekly reset to the next, by model, with what 1% of the week comes to and how last week ended.
-- **Every account.** A second Claude or Codex account in a folder of its own, such as `~/.claude-work`, has a logo of its own.
-- **Anything else you used in the last 7 days**, such as OpenRouter or Gemini, with its spend alone.
+- **How much of each limit is used**, and when it starts again.
+- **What this week would have cost at API rates**, by model, and what 1% of the week comes to.
+- **Every account**, each with a logo of its own.
 
-It is off until you switch on **Show Plans at the Screen's Edge** in Preferences. While it is on, Claude Code is asked for your limits every five minutes, which uses none of them ([what that sends](#privacy)). Codex's limits come from its logs and have not yet been checked against a real one. The logos are those of the apps on your own Mac, with a plain symbol or a letter where there is none.
+It is off until you switch it on in Preferences. While it is on, Claude Code is asked for your limits every five minutes, which uses none of them ([what that sends](#privacy)). Codex's limits come from its logs and have not yet been checked against a real one.
 
 <br clear="right">
 
@@ -105,33 +102,16 @@ Under every prompt: this session's cost, its agents included, today's cost acros
 
 ![Two reports typed into a terminal: this week by day, then all time by model](docs/screenshots/terminal.gif)
 
-With Homebrew the `tokenmeter` command is already there. From a clone, make it with:
-
-```bash
-alias tokenmeter="python3 ~/.claude/tools/tokenmeter/tokenmeter.py"
-```
-
 ```bash
 tokenmeter                      # everything found, all time
-tokenmeter --by model           # or project, day, week, month, session, hour, weekday, source, provider
-tokenmeter --since 30d          # a rolling window: 24h, 7d, 30d, 2026-09-01
-tokenmeter --period lastmonth   # a calendar period: today, yesterday, week, lastweek, month, lastmonth, year
-tokenmeter --project myapp      # one project: part of its folder's name or path, or . for this folder and those under it
-tokenmeter --session ID         # one session, by its id or the path of any of its logs
+tokenmeter --by model           # or project, day, week, month, session, hour and more
+tokenmeter --since 30d          # a rolling window, or --period lastmonth for a calendar one
 tokenmeter --sessions           # the dearest sessions
 tokenmeter --html               # the dashboard, written to ~/Downloads and opened
-tokenmeter --html --no-open     # the dashboard, written but not opened
-tokenmeter --currency GBP       # USD is the default; GBP, EUR, INR, CAD, AUD and JPY also work
-tokenmeter --subscriptions      # each plan's limits, and every week so far at API rates
-tokenmeter --plan 30            # what you pay a month, beside this month's use at API rates
-tokenmeter --list-adapters      # which harnesses were found, and how far to trust each
-tokenmeter --list-prices        # every model with a checked price, and its rates
 tokenmeter --check-prices       # compare every price table with the provider's live page
-tokenmeter --import FILE        # price usage from any other harness
-tokenmeter --json               # the report as JSON, for scripts
 ```
 
-Every report says what window it covers, when each price table was last checked, and anything it had to estimate. Nothing is estimated quietly. `--json` gives a script the same run ([what it holds](docs/how-it-works.md#json-for-scripts)), and new keys are only ever added, so a script written for an older version keeps working.
+Homebrew gives you the `tokenmeter` command; a clone needs [one alias](docs/commands-and-settings.md#every-command). [Commands and settings](docs/commands-and-settings.md) lists the rest. Every report names anything it had to estimate.
 
 ### The dashboard
 
@@ -145,13 +125,12 @@ Every report says what window it covers, when each price table was last checked,
 
 Tokenmeter's only claim is that its numbers are right, so most of the work in it is checking.
 
-- **Checked against the harness's own figures.** Claude Code's figures match its own `total_cost_usd` to ten decimal places.
-- **Every price in a table comes from its maker's own page.** Each rate was read figure by figure from the provider's pricing page on a recorded date, is pinned by a test, and is compared with the live page once a day. [docs/prices.md](docs/prices.md) lists every model and rate, generated from the tables, so it cannot drift from what the tool charges. A model no table has is looked up online and labelled as looked up wherever it appears.
-- **Each call is counted once.** Harnesses write the same response several times: once per streamed block, again when a session is resumed or forked. Counting log lines overstates usage several times over; Tokenmeter keys every call by its response id and keeps the complete copy.
-- **History outlives the logs.** Claude Code deletes transcripts after 30 days by default. Tokenmeter keeps its own ledger of tokens, never money, so 'all time' does not shrink and the whole history reprices when a rate table changes.
-- **Rates are dated.** A price change is a new dated row, never an edit, so a call is always priced at the rate in force on the day it was made.
-- **Most of its tests guard a bug that was once real.** There are 235, standard library only, with no network, and they run in about four seconds. Each names in its docstring the bug it guards. CI runs them on macOS and, on Linux, under Python 3.9, 3.13, 3.14 and 3.15, where everything must also compile with warnings as errors.
-- **No packages, no account, no telemetry.** The engine is standard-library Python. A report fetches only public price lists, pricing pages and exchange rates, and `--offline` stops those.
+- **Checked against the harness's own figures.** Claude Code's match its own `total_cost_usd` to ten decimal places.
+- **Every price in a table comes from its maker's own page**, read on a recorded date, pinned by a test and compared with the live page once a day. A model no table has is looked up online and labelled wherever it appears.
+- **Each call is counted once.** Harnesses write the same response several times, so counting log lines overstates usage several times over.
+- **History outlives the logs.** Claude Code deletes transcripts after 30 days by default. Tokenmeter keeps its own ledger of tokens, so 'all time' does not shrink.
+- **Rates are dated.** A call is always priced at the rate in force on the day it was made.
+- **Most of its tests guard a bug that was once real.** There are 235, with no network, run in CI on macOS and on Linux under four versions of Python.
 
 ## How it works
 
@@ -167,22 +146,9 @@ flowchart LR
     C --> F4["Dashboard"]
 ```
 
-1. **Read.** One adapter per harness reads its logs and says what each API call was: model, provider, time, and tokens split into uncached input, cache reads, cache writes and output.
-2. **De-duplicate.** Tokenmeter keys every call by its response id and keeps the complete copy, which is the largest.
-3. **Price.** Each call is priced from its own provider's table at the rate in force that day.
-4. **Remember.** Every priced call is written to a ledger, `~/.claude/cost-ledger.jsonl`, so history outlives the logs.
+All the arithmetic lives in `tokenmeter.py`, about 5,200 lines of standard-library Python. The adapters only read, the price tables only hold rates, and the four faces only display what the engine computes.
 
-All the arithmetic lives in `tokenmeter.py`, about 5,200 lines of standard-library Python. The adapters only read, the price tables only hold rates, and the menu bar app (Swift and AppKit), the status line and the dashboard (plain JavaScript and SVG, no libraries) only display what the engine computes. A second copy of any calculation is treated as a bug.
-
-It is quick enough for the menu bar to run every 90 seconds. A refresh keeps the total of every call that can no longer change and adds only the transcripts in use, so on a history of 151,000 calls in 6 GB of transcripts it takes about half a second where counting everything takes 8, and every figure, note and ledger row comes out the same. An all-time report and the dashboard start from the same total. Each new day, and anything that could change an old call, still counts everything. `python3 tests/bench.py` measures it on an invented history of the same shape.
-
-```bash
-tokenmeter --no-ledger          # price only what the logs hold
-tokenmeter --ledger FILE        # use a different ledger
-tokenmeter --rebuild-ledger     # rewrite it from every log on disk (takes no filters; every old copy is kept)
-```
-
-[docs/how-it-works.md](docs/how-it-works.md) has the rest: the ledger, how total tokens are defined, rolling windows and calendar periods, what orchestration costs, and what `--json` holds.
+[How it works](docs/how-it-works.md) has the rest: the ledger, how total tokens are defined, rolling windows and calendar periods, what orchestration costs, and how it stays fast on a long history.
 
 ## Supported harnesses
 
@@ -207,82 +173,27 @@ Tokenmeter finds each harness's logs by itself. Each reader carries a verificati
 
 ## Which prices are confirmed
 
-Every rate is in `pricing/`, one file per provider, each saying where its figures came from and when they were last checked. **Every model and its rates are listed in [docs/prices.md](docs/prices.md)**, generated from those files so the list cannot drift from what the tool actually charges.
+Ten providers have a checked price table. Every report says how far each figure can be trusted:
 
-There are three levels of confidence, and every report says which one each figure has:
+1. **Confirmed against real usage:** Anthropic.
+2. **Confirmed against the published page**, not yet against a real bill: OpenAI, Google, xAI, DeepSeek, Mistral, Moonshot, Z.ai, MiniMax and Xiaomi MiMo.
+3. **Looked up online**, and labelled so: Qwen and every other provider.
 
-1. **Confirmed against real usage.** Checked against the provider's published page *and* against real bills or the harness's own cost figures. Anthropic: all 31 models. 23 are read from its current page, four of them retired but still shown there; the other 8 are retired and no longer shown, kept at the last price Anthropic published. The table has been measured against Claude Code's own cost figures on ten of the 23.
-2. **Confirmed against the published page.** Read figure by figure from the provider's own pricing page, checked a second time independently, and pinned by a test; every report rereads the live page once a day, and `--check-prices` re-confirms it at any time. Not yet compared with anyone's real bill. OpenAI, Google, xAI, DeepSeek, Mistral, Moonshot, Z.ai, MiniMax and Xiaomi MiMo.
-3. **Looked up online.** Any model not in the tables, priced at startup from the provider's page or LiteLLM's public list, and labelled as looked up wherever it appears. This is how Qwen and every other provider are priced.
-
-| Provider | Models | Page checked | Against real bills |
-|---|---|---|---|
-| Anthropic | 31 (12 retired) | 22 Dec 2026 | **yes** |
-| OpenAI | 87 (43 retired) | 22 Dec 2026 | not yet |
-| Google (Gemini API) | 33 (22 retired) | 19 Dec 2026 | not yet |
-| xAI | 8 (1 retired) | 20 Nov 2026 | not yet |
-| DeepSeek | 2 | 2 Nov 2026 | not yet |
-| Mistral | 15 (4 retired) | 19 Dec 2026 | not yet |
-| Moonshot (Kimi) | 7 | 22 Dec 2026 | not yet |
-| Z.ai (GLM) | 18 | 19 Dec 2026 | not yet |
-| MiniMax | 4 | 19 Dec 2026 | not yet |
-| Xiaomi MiMo | 3 | 2 Nov 2026 | not yet |
-
-![Checking the tables against the live pages](docs/screenshots/terminal-check-prices.png)
-
-If you use one of the providers not yet compared with a real bill, please check a month against your invoice and open an issue whether it matches or not. [docs/accuracy.md](docs/accuracy.md) says where every price comes from, which price a call gets when someone other than the maker served it, what has been measured and how, and what is not modelled.
+[Every model and its rates](docs/prices.md) is generated from the tables. [How accurate it is](docs/accuracy.md) has the date each table was checked, what was measured and how, and what is not modelled. If you use a provider not yet compared with a real bill, please check a month against your invoice and open an issue whether it matches or not.
 
 ## Questions
 
-### What does 'all time' mean?
-
-Every API call in the logs on this Mac, plus every call the ledger remembers. Not your subscription, your account or when you installed anything; the tool knows none of those. The window it prints is the oldest and newest call it can see. Changing or pausing a plan changes nothing: everything is priced at public API rates, which is the point.
-
-### Why doesn't this match Claude Code's Stats tab?
-
-The two answer different questions and will not match. The Stats tab counts every log line and adds cache reads into one headline token figure; Tokenmeter counts each API response once and prices the components separately. Cache reads are around 95% of prompt tokens and cost a tenth of the input rate, so a token total is a measure of text moved, not of money.
-
-### Why doesn't this match the Claude app?
-
-The Claude app's own token figure for the same work is a different number, and it can go down. Comparing the two showed three things. They are what was observed, not a description of how the app counts inside.
-
-1. **Deleted sessions.** The app's figure fell when sessions were deleted, as a count of the transcripts on disk would. Tokenmeter also counts its ledger, so a deleted session stays counted; the report's 'kept by the ledger' line ([Total tokens](docs/how-it-works.md#total-tokens)) gives both figures.
-2. **Streamed replies.** A streamed reply leaves partial copies of itself in its transcript. Tokenmeter takes the largest copy of each message, once. The app's figure was well above that count, so it appears to count some replies more than once; its exact rule was not reproduced.
-3. **So they move differently.** For the same work Tokenmeter's total was the lower of the two, and with the ledger it does not go down when a session is deleted.
-
-## Settings
-
-Environment variables move the ledger and the caches, set the currency, switch the network off and control colour.
-
-<details>
-<summary>Every setting</summary>
-
-| Variable | Does |
-|---|---|
-| `TOKENMETER_CURRENCY` | Default display currency for the terminal, the dashboard and the status line (USD unless set). The menu bar keeps its own choice, set in its Preferences window |
-| `TOKENMETER_LEDGER` | Where the ledger lives |
-| `TOKENMETER_CLAUDE_PROJECTS` | The Claude Code projects folders to read, colon separated, instead of the default. Include `~/.claude/projects` to count this Mac and a copied folder as one history |
-| `TOKENMETER_OFFLINE` | `1` to make no network requests: no price lookups, no daily check of the price pages and no exchange rates; a saved rate is used at any age, else a built-in estimate. `--check-prices` still reads the pages it is asked to check |
-| `TOKENMETER_PRICE_CACHE` | Where looked-up prices are saved (default `.fetched_prices.json` beside the engine) |
-| `TOKENMETER_SCAN_CACHE` | Where the scan cache is kept (default `.scan_cache.db` beside the engine): what each Claude Code transcript held when it was last read, so one that has not changed is not read again. It can be deleted at any time; the next run reads everything once and writes it again |
-| `TOKENMETER_LIMITS_CACHE` | Where each plan's last limits and the weeks seen so far are kept (default `.limits.json` beside the engine). No log says when a week began, so with this file gone past weeks start again from the current one |
-| `TOKENMETER_STATUS_TOKENS` | `1` to have the status line give today's total tokens beside today's cost, as `$4.56 · 1.20M today`. Off unless set to something other than `0`, so the line stays as it was. The menu bar has a switch of its own, Show Tokens, in its Preferences window |
-| `OPENCODE_DB` | Another OpenCode database to read, as a full path or a name inside OpenCode's data folder, as well as its `opencode*.db` files |
-| `NO_COLOR` | Any value but an empty one turns colour off in everything `tokenmeter` prints. Without it, colour is used only when the output goes to a terminal, so a pipe, a file and Claude Code's `/tokenmeter` get plain text. The status line keeps its colours, which Claude Code shows |
-| `FORCE_COLOR` | Any value but `0` or an empty one keeps the colour when the output is piped or saved, as a screenshot of captured output needs; `CLICOLOR_FORCE` does the same. `NO_COLOR` wins over both |
-| `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_DATA_HOME` | Respected, as each harness uses them |
-
-The menu bar app is started by launchd and does not see your shell's variables; set them in `~/Library/LaunchAgents/io.github.adi-debug-source.tokenmeter.plist` under `EnvironmentVariables` if you need them there. The installer (`costbar/install-login-item.sh`) writes that file afresh when it sets the login item up, so anything added there must be added again after an uninstall and reinstall.
-
-</details>
+- [What does 'all time' mean?](docs/questions.md#what-does-all-time-mean)
+- [Why doesn't this match Claude Code's Stats tab?](docs/questions.md#why-doesnt-this-match-claude-codes-stats-tab)
+- [Why doesn't this match the Claude app?](docs/questions.md#why-doesnt-this-match-the-claude-app)
 
 ## Limitations
 
-- **macOS only, today.** The engine is plain Python and works as is on Linux, where `--html` opens the page with `xdg-open` when there is one and writes it to the current folder when there is no `~/Downloads`; the menu bar app is AppKit and would need a separate tray front end over the same `--summary-json`.
-- **Only what is on this Mac.** Usage on a phone, in a browser, or on another computer leaves no local log and is not counted, unless you import it or point `TOKENMETER_CLAUDE_PROJECTS` at a copied folder as well as `~/.claude/projects`.
-- **Side calls with no usable record.** Some harnesses make small extra calls whose usage they keep nowhere, or keep in a form that cannot be priced exactly, so these are not counted. For Claude Code that is its WebSearch calls and some of its WebFetch calls, which came to under 1% of the cost Claude Code recorded on the history this was measured on, 19 November 2026. [docs/harnesses.md](docs/harnesses.md#what-a-reader-cannot-see) lists them for every harness.
-- **Six of seven harness readers are unverified,** as above: only Claude Code's has been checked against real logs.
-- **Not a bill.** It prices what the logs record at public rates. Enterprise discounts, credits, taxes and failed requests are not in the logs.
+- **macOS only, today.** The engine works as is on Linux; the menu bar app does not.
+- **Only what is on this Mac.** Usage on a phone, in a browser or on another computer leaves no local log, unless you [import it](docs/import-format.md).
+- **Some side calls leave no usable record**, so they are not counted. For Claude Code they came to under 1% of the cost, measured on 19 November 2026. [Every harness's are listed](docs/harnesses.md#what-a-reader-cannot-see).
+- **Six of seven harness readers are unverified:** only Claude Code's has been checked against real logs.
+- **Not a bill.** Discounts, credits, taxes and failed requests are not in the logs.
 
 ## Privacy
 

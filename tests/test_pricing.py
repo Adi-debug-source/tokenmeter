@@ -366,16 +366,18 @@ class TestPublishedPriceList(Base):
         self.assertEqual(slurp(path, encoding="utf-8"), tm.price_listing(markdown=True),
                          "regenerate: python3 tokenmeter.py --list-prices --markdown > docs/prices.md")
 
-    def test_readme_price_table_matches_the_tables(self):
-        """README's price table said 18 and 38 models, checked 26 Sep 2026, while the tables held
+    def test_accuracy_price_table_matches_the_tables(self):
+        """The price table, then in README, said 18 and 38 models, checked 26 Sep 2026, while the tables held
         19 and 39, checked on 6 October, and the sentence above it already said 19: nothing tied it
         to the tables."""
+        page = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "docs", "accuracy.md"),
+                     encoding="utf-8")
         readme = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "README.md"),
                        encoding="utf-8")
         head = "| Provider | Models | Page checked | Against real bills |"
-        self.assertIn(head, readme)
+        self.assertIn(head, page)
         rows = []
-        for line in readme.split(head, 1)[1].splitlines()[2:]:
+        for line in page.split(head, 1)[1].splitlines()[2:]:
             if not line.startswith("|"):
                 break
             rows.append([cell.strip() for cell in line.strip().strip("|").split("|")])
@@ -388,14 +390,15 @@ class TestPublishedPriceList(Base):
                       else str(len(table.PRICES)))
             want = [models, v["pretty"], "**yes**" if v["measured"] else "not yet"]
             self.assertTrue(row[0] == table.NAME or row[0].startswith(table.NAME + " ("),
-                            f"README's row {row[0]!r} should be {table.NAME}'s")
-            self.assertEqual(row[1:], want, f"README's {table.NAME} row")
+                            f"accuracy.md's row {row[0]!r} should be {table.NAME}'s")
+            self.assertEqual(row[1:], want, f"accuracy.md's {table.NAME} row")
 
         anthropic = f"Anthropic: all {len(tm.TABLES['anthropic'].PRICES)} models"
-        self.assertTrue(anthropic in readme, f"README should say {anthropic!r}")
+        self.assertTrue(anthropic in page, f"accuracy.md should say {anthropic!r}")
         names = [t.NAME for t in tm.TABLES.values() if not t.MEASURED]
         second = ", ".join(names[:-1]) + " and " + names[-1] + "."
-        self.assertTrue(second in readme, f"README's second level should name {second!r}")
+        for name, text in (("accuracy.md", page), ("README", readme)):
+            self.assertTrue(second in text, f"{name}'s second level should name {second!r}")
 
 
 class TestListPricesCacheWrites(Base):

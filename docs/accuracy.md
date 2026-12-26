@@ -1,6 +1,29 @@
 # How accurate is this?
 
-The README's table says which price tables are confirmed, and against what. This page has the rules behind it.
+Which price tables are confirmed and against what, then the rules behind them.
+
+## Which prices are confirmed
+
+Every rate is in `pricing/`, one file per provider, each saying where its figures came from and when they were last checked. **Every model and its rates are listed in [prices.md](prices.md)**, generated from those files so the list cannot drift from what the tool actually charges.
+
+There are three levels of confidence, and every report says which one each figure has:
+
+1. **Confirmed against real usage.** Checked against the provider's published page *and* against real bills or the harness's own cost figures. Anthropic: all 31 models. 23 are read from its current page, four of them retired but still shown there; the other 8 are retired and no longer shown, kept at the last price Anthropic published. The table has been measured against Claude Code's own cost figures on ten of the 23.
+2. **Confirmed against the published page.** Read figure by figure from the provider's own pricing page, checked a second time independently, and pinned by a test; every report rereads the live page once a day, and `--check-prices` re-confirms it at any time. Not yet compared with anyone's real bill. OpenAI, Google, xAI, DeepSeek, Mistral, Moonshot, Z.ai, MiniMax and Xiaomi MiMo.
+3. **Looked up online.** Any model not in the tables, priced at startup from the provider's page or LiteLLM's public list, and labelled as looked up wherever it appears. This is how Qwen and every other provider are priced.
+
+| Provider | Models | Page checked | Against real bills |
+|---|---|---|---|
+| Anthropic | 31 (12 retired) | 22 Dec 2026 | **yes** |
+| OpenAI | 87 (43 retired) | 22 Dec 2026 | not yet |
+| Google (Gemini API) | 33 (22 retired) | 19 Dec 2026 | not yet |
+| xAI | 8 (1 retired) | 20 Nov 2026 | not yet |
+| DeepSeek | 2 | 2 Nov 2026 | not yet |
+| Mistral | 15 (4 retired) | 19 Dec 2026 | not yet |
+| Moonshot (Kimi) | 7 | 22 Dec 2026 | not yet |
+| Z.ai (GLM) | 18 | 19 Dec 2026 | not yet |
+| MiniMax | 4 | 19 Dec 2026 | not yet |
+| Xiaomi MiMo | 3 | 2 Nov 2026 | not yet |
 
 ## Where every price comes from
 
