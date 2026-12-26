@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.0.0, unreleased
+
+- **Your plans at the edge of the screen.** A small logo for each plan in use,
+  on whichever edge you drag it to, with a ring that fills as its tightest
+  limit does. Point at one and a card opens: how much of each limit is used and
+  when it starts again, what this week would have cost at API rates by model,
+  what 1% of the week comes to, and how last week ended. It is off until you
+  switch on Show Plans at the Screen's Edge in Preferences.
+- **`--subscriptions`** gives the same in the terminal, with every week seen so
+  far, and `--subscriptions --json` gives it to a script. `--summary-json` gains
+  a `subscriptions` key.
+- **Asking for the limits is the one new thing that reaches the network**, and
+  only while the logos are shown or `--subscriptions` runs: your own Claude
+  Code is started with no prompt and asks Anthropic, signed in as you. It uses
+  none of your limits, and `--offline` stops it. Tokenmeter never sees the
+  login.
+- **A second account's calls are counted.** Folders named `~/.claude-*` and
+  `~/.codex-*` are read beside the usual ones, as Claude Code's documentation
+  has each account keep its own. If you have one, your totals go up by what was
+  used in it. A copy of a folder adds nothing, since each call is counted once.
+- Codex's limits are read from its logs and, like its reader, are not yet
+  checked against real ones.
+- The first refresh after updating counts everything again, once.
+
 ## 1.6.0, 26 December 2026
 
 - **An all-time report and the dashboard open in about a third of a second**

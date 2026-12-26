@@ -56,7 +56,7 @@ from pricing import TABLES
 from pricing import anthropic as _anthropic
 from pricing.names import NAMES
 
-__version__ = "1.6.0"
+__version__ = "2.0.0"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 

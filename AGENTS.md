@@ -10,7 +10,7 @@ A Python tool that prices the local usage logs of Claude Code and other harnesse
 
 ## Commands
 
-- Test: `python3 tests/test_tokenmeter.py` (the gate: run it before every commit, nothing runs it for you; 212 tests in about four seconds, standard library only, no network; one area alone runs as `python3 tests/test_ledger.py`)
+- Test: `python3 tests/test_tokenmeter.py` (the gate: run it before every commit, nothing runs it for you; 226 tests in about four seconds, standard library only, no network; one area alone runs as `python3 tests/test_ledger.py`)
 - Run: `python3 tokenmeter.py`, with `--by model`, `--by source`, `--sessions`, `--json`, `--summary-json`, `--html`, `--check-prices`
 - Prices document: `python3 tokenmeter.py --list-prices --markdown > docs/prices.md`
 - Install locally: `./install.sh`
@@ -18,7 +18,7 @@ A Python tool that prices the local usage logs of Claude Code and other harnesse
 
 ## Layout
 
-The table in MAINTENANCE.md, 'How it fits together', names every part. In short: `tokenmeter.py` is the engine; `adapters/` has one reader per harness; `pricing/` one table per provider; `dashboard/`, `costbar/` and `statusline.py` display only; `tests/` one module per area, with `test_tokenmeter.py` running them all.
+The table in MAINTENANCE.md, 'How it fits together', names every part. In short: `tokenmeter.py` is the engine; `limits.py` reads each plan's limits; `adapters/` has one reader per harness; `pricing/` one table per provider; `dashboard/`, `costbar/` and `statusline.py` display only; `tests/` one module per area, with `test_tokenmeter.py` running them all.
 
 ## Conventions this code keeps
 
@@ -36,7 +36,7 @@ The table in MAINTENANCE.md, 'How it fits together', names every part. In short:
 - An element hidden until it scrolls into view needs a line in the stylesheet's `@media print` block; a test in `tests/test_dashboard.py` fails for any it does not cover.
 - A harness update can change its log format. After one: the tests, then `--by model` for a model with no price, then whether the call count is still plausible.
 - When a number looks wrong, in this order: `--no-ledger`, `--by model`, `--by source`, `--by day`. Each rules out the one below.
-- The caches beside the engine (`.fx_rates.json`, `.today_cost.json`, `.fetched_prices.json`, `.scan_cache.db`) and any `cost-ledger.jsonl` are usage data and git-ignored; they are never committed.
+- The caches beside the engine (`.fx_rates.json`, `.today_cost.json`, `.fetched_prices.json`, `.scan_cache.db`, `.limits.json`) and any `cost-ledger.jsonl` are usage data and git-ignored; they are never committed.
 - A published tag never moves: the Homebrew formula pins the checksum of its tarball.
 
 ## Tests and code

@@ -55,6 +55,18 @@ Flipping it changes the menu bar and the rows at once. The status line's setting
 
 `--since` and `--until` also take a date or a date and time, such as `2026-09-01` or `2026-09-01T10:00`. Both are local time unless they carry an offset or a `Z`, so a date starts at local midnight, as the calendar periods do. `--until` stops just before the moment it names.
 
+## Your plans' weeks
+
+`--subscriptions`, and the logos at the screen's edge, set each plan's limits beside what the same week would have cost at API rates.
+
+- **The limits are the tool's own.** Claude Code gives them for the account it is signed in to; Codex writes them in its logs. A reading more than ten minutes old says when it is from.
+- **A week is the plan's week**, from one weekly reset to the next, to within ten minutes. Without a weekly limit it is the last 7 days, and says so.
+- **1% of the week** is this week's cost divided by the share of the weekly limit used. Claude's chats and Cowork use the same limit and leave no log, so for Claude it is Claude Code's own part of the limit that is divided by. Below 5% it is not shown, because a whole-number percentage is too coarse.
+- **Past weeks are kept from the day Tokenmeter first sees them**, because no log says when one began.
+- **A model's percentage is its share of the API price**, never of the limit, which nobody reports by model.
+- **Only a plan's own calls count towards it.** Another maker's model run through Claude Code or Codex is listed under whoever served it.
+- **Two accounts used in one folder cannot be told apart**, since no log names the account, and the card says so.
+
 ## What orchestration costs
 
 A session that spawns subagents costs more because every subagent makes its own API calls. Tokenmeter reads subagents' and workflow agents' transcripts too, and files their calls under the session that started them, so that cost is counted. On one real history a quarter of all spend was subagents. `--by session` and the dashboard show where it went. Effort settings change how many tokens a model produces, never the price per token, so they need no special handling.

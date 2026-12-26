@@ -111,15 +111,12 @@ struct Place {
 }
 
 /// One outline for the tab and the card. The tab runs from b0 to b1 along the
-/// edge and in as far as the card, which runs from u1 to u2 and from v0 to v1.
-/// flare is how far the tab spreads where it meets the edge; below zero the
-/// corners turn the other way and the tab is a loose pill, as while it is
+/// edge and in as far as the card, which reaches in to `deep` and runs from v0
+/// to v1. flare is how far the tab spreads where it meets the edge; below zero
+/// the corners turn the other way and the tab is a loose pill, as while it is
 /// dragged.
-///
-/// Every outline is the same eight corners in the same order, so Core
-/// Animation can turn any one into any other.
 struct Outline {
-    var u1, u2, v0, v1, b0, b1, flare: CGFloat
+    var deep, v0, v1, b0, b1, flare: CGFloat
 
     static let corner: CGFloat = 14
     static let inner: CGFloat = 9
@@ -145,6 +142,9 @@ struct Outline {
         path.move(to: at(0, b0 - flare))
         turn(at(0, b0 - flare), at(0, b0), at(foot, b0))
         let inward = Outline.inner, outward = Outline.corner
+        // Where the card meets the tab. A card that has all but closed takes
+        // the tab's place, so its corners become the tab's.
+        let u1 = min(BeadsView.depth, deep - 30), u2 = deep
         let corners: [(CGPoint, CGFloat)] = [
             (at(u1, b0), v0 < b0 ? inward : outward), (at(u1, v0), v0 < b0 ? outward : inward),
             (at(u2, v0), outward), (at(u2, v1), outward),
@@ -163,6 +163,52 @@ struct Outline {
         turn(at(foot, b1), at(0, b1), at(0, b1 + flare))
         path.closeSubpath()
         return path
+    }
+}
+
+/// An outline on its way to another. Each number moves on a spring that
+/// settles in under half a second with almost no overshoot, and a change part
+/// way through carries on from where the last had got to, at its speed.
+struct OutlineMotion {
+    static let stiffness: CGFloat = 187, damping: CGFloat = 24.6
+    private static let length = 0.7, frames = 42
+    private static let numbers: [WritableKeyPath<Outline, CGFloat>] = [\.deep, \.v0, \.v1, \.b0, \.b1, \.flare]
+
+    private var from: Outline, speed: Outline
+    let to: Outline
+    private let start = CACurrentMediaTime()
+
+    init(at outline: Outline) {
+        from = outline
+        to = outline
+        speed = Outline(deep: 0, v0: 0, v1: 0, b0: 0, b1: 0, flare: 0)
+    }
+
+    init(from last: OutlineMotion, to goal: Outline) {
+        (from, speed) = last.state(after: CACurrentMediaTime() - last.start)
+        to = goal
+    }
+
+    private func state(after time: Double) -> (Outline, Outline) {
+        var place = to, pace = speed
+        let decay = Self.damping / 2, turn = (Self.stiffness - decay * decay).squareRoot()
+        let t = CGFloat(time), left = exp(-decay * t), c = cos(turn * t), s = sin(turn * t)
+        for number in Self.numbers {
+            let a = from[keyPath: number] - to[keyPath: number], b = (speed[keyPath: number] + decay * a) / turn
+            place[keyPath: number] += left * (a * c + b * s)
+            pace[keyPath: number] = left * ((turn * b - decay * a) * c - (turn * a + decay * b) * s)
+        }
+        return (place, pace)
+    }
+
+    /// The outline drawn afresh for each frame. Left to turn one path into
+    /// another, Core Animation moves each corner straight to its new place,
+    /// and those where the card meets the tab cross and bulge on the way.
+    func animation(_ path: (Outline) -> CGPath) -> CAKeyframeAnimation {
+        let animation = CAKeyframeAnimation(keyPath: "path")
+        animation.values = (0...Self.frames).map { path(state(after: Self.length * Double($0) / Double(Self.frames)).0) }
+        animation.duration = Self.length
+        return animation
     }
 }
 
@@ -391,7 +437,7 @@ final class BeadsView: NSView {
     private static let pitch = BeadLayer.size + 4
     /// From the edge to a bead, and round the beads.
     private static let pad: CGFloat = 5
-    private static let depth = BeadLayer.size + pad * 2
+    static let depth = BeadLayer.size + pad * 2
     private static let flare: CGFloat = 8
     /// Room for the shadow.
     private static let room: CGFloat = 32
@@ -408,8 +454,11 @@ final class BeadsView: NSView {
 
     private var place = Place()
     private var area = NSRect.zero
+    /// Where the place puts the window, which a drag moves it away from.
+    private var home = CGPoint.zero
     private var chosen = 0
     private var isOpen = false
+    private var motion = OutlineMotion(at: Outline(deep: 0, v0: 0, v1: 0, b0: 0, b1: 0, flare: 0))
     private var drag: (from: CGPoint, grip: CGVector, moving: Bool)?
     private var pending: (goal: Int?, work: DispatchWorkItem)?
     private var monitors: [Any] = []
@@ -529,15 +578,15 @@ final class BeadsView: NSView {
 
     private var outline: Outline {
         if drag?.moving == true {
-            return Outline(u1: 10, u2: Self.depth, v0: tab.lowerBound, v1: tab.upperBound,
+            return Outline(deep: Self.depth, v0: tab.lowerBound, v1: tab.upperBound,
                            b0: tab.lowerBound, b1: tab.upperBound, flare: -Outline.corner)
         }
         guard isOpen else {
-            return Outline(u1: 10, u2: Self.depth, v0: tab.lowerBound, v1: tab.upperBound,
+            return Outline(deep: Self.depth, v0: tab.lowerBound, v1: tab.upperBound,
                            b0: tab.lowerBound, b1: tab.upperBound, flare: Self.flare)
         }
         let card = cardSpan(chosen)
-        return Outline(u1: Self.depth, u2: card.u.upperBound, v0: card.v.lowerBound, v1: card.v.upperBound,
+        return Outline(deep: card.u.upperBound, v0: card.v.lowerBound, v1: card.v.upperBound,
                        b0: tab.lowerBound, b1: tab.upperBound, flare: Self.flare)
     }
 
@@ -551,6 +600,7 @@ final class BeadsView: NSView {
         // Ends at the edge, which cuts the outline off there and leaves no line.
         let frame = place.rect(u: 0...(deep + Self.room), v: from...to, in: area)
         panel.setFrame(frame, display: false)
+        home = frame.origin
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for view in [cardsView, beadsView] { view.frame = bounds }
@@ -573,9 +623,9 @@ final class BeadsView: NSView {
             let element = NSAccessibilityElement()
             element.setAccessibilityRole(.staticText)
             element.setAccessibilityParent(self)
-            element.setAccessibilityLabel("\(one.name) \(one.plan)")
-            element.setAccessibilityValue(one.limits.map { "\($0.name) \($0.percent)% used, \($0.when)" }.joined(separator: "; ")
-                                          + " \(money(one.total)) at API rates")
+            element.setAccessibilityLabel([one.name, one.plan, one.account].filter { !$0.isEmpty }.joined(separator: " "))
+            element.setAccessibilityValue((one.limits.map { "\($0.name) \($0.percent)% used, \($0.when)" }
+                + ["\(money(one.total)) at API rates \(one.followsReset ? "this week" : "in the last 7 days")"]).joined(separator: "; "))
             element.setAccessibilityFrameInParentSpace(bead.frame)
             return element
         })
@@ -588,9 +638,12 @@ final class BeadsView: NSView {
         let moves = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let path = outline.path(place, in: area, origin: panel.frame.origin)
-        change(shape, "path", to: path, moves)
-        change(clip, "path", to: path, moves)
+        let path = { [place, area, home] (outline: Outline) in outline.path(place, in: area, origin: home) }
+        motion = moves ? OutlineMotion(from: motion, to: outline) : OutlineMotion(at: outline)
+        for layer in [shape, clip] {
+            layer.path = path(outline)
+            if moves { add(motion.animation(path), to: layer, "path") } else { layer.removeAnimation(forKey: "path") }
+        }
         change(shape, "shadowOpacity", to: isOpen ? 0.45 : 0, moves)
         for (i, bead) in beads.enumerated() {
             change(bead, "transform.scale", to: !isOpen ? 1 : i == chosen ? 1.1 : 0.92, moves)
@@ -607,20 +660,26 @@ final class BeadsView: NSView {
         CATransaction.commit()
     }
 
-    /// A spring that settles in under half a second with almost no overshoot,
-    /// started from where the layer is on the screen, so a change part way
-    /// through another carries on from there.
+    /// The outline's spring, for one number of a layer, started from where the
+    /// layer is on the screen.
     private func change(_ layer: CALayer, _ key: String, to value: Any, _ moves: Bool) {
         let from = (layer.presentation() ?? layer).value(forKeyPath: key)
         layer.setValue(value, forKeyPath: key)
         guard moves else { return layer.removeAnimation(forKey: key) }
         let spring = CASpringAnimation(keyPath: key)
-        spring.stiffness = 187
-        spring.damping = 24.6
+        spring.stiffness = OutlineMotion.stiffness
+        spring.damping = OutlineMotion.damping
         spring.duration = spring.settlingDuration
         spring.fromValue = from
-        spring.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-        layer.add(spring, forKey: key)
+        add(spring, to: layer, key)
+    }
+
+    private func add(_ animation: CAAnimation, to layer: CALayer, _ key: String) {
+        // Without this the layer can show where it is going for one frame
+        // before it sets off.
+        animation.fillMode = .backwards
+        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        layer.add(animation, forKey: key)
     }
 
     private func fade(_ layer: CALayer, to value: Float, over time: Double, after wait: Double, _ moves: Bool) {
@@ -734,14 +793,8 @@ final class BeadsView: NSView {
             layOut()
             settle(animated: false)
         }
-        let at = middle
-        panel.setFrameOrigin(NSPoint(x: panel.frame.minX + p.x - held.grip.dx - at.x - shift.dx,
-                                     y: panel.frame.minY + p.y - held.grip.dy - at.y - shift.dy))
-        shift = CGVector(dx: p.x - held.grip.dx - at.x, dy: p.y - held.grip.dy - at.y)
+        panel.setFrameOrigin(NSPoint(x: home.x + p.x - held.grip.dx - middle.x, y: home.y + p.y - held.grip.dy - middle.y))
     }
-
-    /// How far the window is from where the place puts it, while dragged.
-    private var shift = CGVector.zero
 
     override func mouseUp(with event: NSEvent) {
         guard let held = drag else { return }
@@ -749,21 +802,20 @@ final class BeadsView: NSView {
             drag = nil
             return look()
         }
-        let p = NSEvent.mouseLocation, from = CGPoint(x: middle.x + shift.dx, y: middle.y + shift.dy)
+        let p = NSEvent.mouseLocation, from = CGPoint(x: p.x - held.grip.dx, y: p.y - held.grip.dy)
         let under = NSScreen.screens.first { $0.frame.contains(p) } ?? screen
         place = Place.nearest(to: p, in: Place.area(of: under))
         savePlace(on: under)
-        shift = .zero
         rebuild()
         drag = nil
         // Let go where it was held, then slid to the edge.
-        let home = panel.frame
-        panel.setFrameOrigin(NSPoint(x: home.minX + from.x - middle.x, y: home.minY + from.y - middle.y))
+        let rest = panel.frame
+        panel.setFrameOrigin(NSPoint(x: home.x + from.x - middle.x, y: home.y + from.y - middle.y))
         settle(animated: true)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.34
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
-            panel.animator().setFrame(home, display: false)
+            panel.animator().setFrame(rest, display: false)
         }
     }
 }

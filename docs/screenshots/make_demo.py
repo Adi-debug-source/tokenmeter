@@ -914,7 +914,7 @@ def write_limits(env: dict, now: dt.datetime) -> None:
     row = lambda kind, percent, t, scope=None: {"kind": kind, "percent": percent, "resets_at": iso(t),
                                                 "scope": scope}
     with open(os.path.join(env["CLAUDE_CONFIG_DIR"], ".claude.json"), "w", encoding="utf-8") as f:
-        json.dump({"oauthAccount": {"accountUuid": "sam", "organizationType": "claude_max"},
+        json.dump({"oauthAccount": {"accountUuid": "sam", "organizationType": "claude_pro"},
                    "cachedUsageUtilization": {
                        "accountUuid": "sam", "fetchedAtMs": int(now.timestamp() * 1000), "utilization": {
                            "limits": [row("session", 38, now + dt.timedelta(minutes=134)),

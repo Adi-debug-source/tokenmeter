@@ -11,6 +11,12 @@ report to check it still agrees with the table. `--offline` or
 it is asked to check). A report that it sends anything else, fetches anything
 else, or can be made to run something, is a security report.
 
+One thing is asked through another program. While plans are shown at the
+screen's edge, which is off by default, or when `--subscriptions` is run,
+Tokenmeter starts the Claude Code already on the Mac, with no prompt, and
+Claude Code asks Anthropic for the account's limits under its own login.
+Tokenmeter opens no login, token or cookie. The same two switches stop it.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue for a vulnerability. Use GitHub's private
