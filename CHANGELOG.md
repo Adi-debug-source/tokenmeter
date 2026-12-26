@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0, 26 December 2026
+
+- **An all-time report and the dashboard open in about a third of a second**
+  where they took 7 and 9 seconds, and in 70 MB of memory where they took 600,
+  on a real history of 156,000 calls. They start from the count the menu bar
+  keeps and add only what is new, as the menu bar has since 1.5.0. The first
+  report of a day still counts everything, unless the menu bar already has, and
+  so does one with a window or a filter. Every figure was the same on that
+  history, but for the last digits of a fraction of a cent.
+- The tests keep what guards the figures, the ledger, private files and the
+  network: 213, down from 771.
+
 ## 1.5.1, 26 December 2026
 
 For anyone sending a change. Nothing in the tool itself is different, and no

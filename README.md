@@ -158,7 +158,7 @@ flowchart LR
 
 All the arithmetic lives in `tokenmeter.py`, about 4,800 lines of standard-library Python. The adapters only read, the price tables only hold rates, and the menu bar app (Swift and AppKit), the status line and the dashboard (plain JavaScript and SVG, no libraries) only display what the engine computes. A second copy of any calculation is treated as a bug.
 
-It is quick enough for the menu bar to run every 90 seconds. A refresh keeps the total of every call that can no longer change and adds only the transcripts in use, so on a history of 151,000 calls in 6 GB of transcripts it takes about half a second where counting everything takes 8, and every figure, note and ledger row comes out the same. Each new day, and anything that could change an old call, still counts everything. `python3 tests/bench.py` measures it on an invented history of the same shape.
+It is quick enough for the menu bar to run every 90 seconds. A refresh keeps the total of every call that can no longer change and adds only the transcripts in use, so on a history of 151,000 calls in 6 GB of transcripts it takes about half a second where counting everything takes 8, and every figure, note and ledger row comes out the same. An all-time report and the dashboard start from the same total. Each new day, and anything that could change an old call, still counts everything. `python3 tests/bench.py` measures it on an invented history of the same shape.
 
 ```bash
 tokenmeter --no-ledger          # price only what the logs hold

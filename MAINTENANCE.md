@@ -225,10 +225,10 @@ one harness or more than one provider in what is being shown. With one of
 each, every face is exactly what it was, and tests hold it there.
 
 - **One pass, split.** `collect_views()` reads the logs once and adds each
-  call to the whole run's `_Tally` and to its harness's own. A harness's page
-  is built from its part, so its figures match the whole run's to the last
-  bit, and nothing is recomputed in the browser. `collect()` is the same pass
-  without the split.
+  call to its harness's own `_Tally`; the whole run is those added up. A
+  harness's page is built from its part, so nothing is recomputed in the
+  browser. `settled_tally()` gives the same for an all-time report from what
+  the menu bar's last refresh saved.
 - **Links between groups** are extra groups keyed by pairs:
   `source_model`, `source_project`, `source_provider`, `provider_model`,
   `day_source` and `day_provider`. They cost one `add_to_row()` each per call.
