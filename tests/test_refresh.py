@@ -38,29 +38,36 @@ class Refreshes(Base):
 
     def full_count(self):
         """The same answer from collect(), which every report uses."""
-        with unittest.mock.patch.object(tm, "settled_tally",
-                                        lambda paths: tm.collect_views(paths, split=False)[0]):
+        with unittest.mock.patch.object(tm, "settled_tally", tm.collect_views):
             return json.loads(cli("--summary-json"))
 
-    def same(self, got, want, at=""):
+    def same(self, got, want, at="", tol=1e-12):
         """Equal, but for the last digits of a float."""
         if isinstance(want, dict):
             self.assertEqual(set(got), set(want), at)
             for k in want:
                 if k != "generated":
-                    self.same(got[k], want[k], f"{at}/{k}")
+                    self.same(got[k], want[k], f"{at}/{k}", tol)
         elif isinstance(want, list):
             self.assertEqual(len(got), len(want), at)
             for i, pair in enumerate(zip(got, want)):
-                self.same(*pair, f"{at}/{i}")
+                self.same(*pair, f"{at}/{i}", tol)
         elif isinstance(want, float):
-            self.assertTrue(math.isclose(got, want, rel_tol=1e-12, abs_tol=1e-12), f"{at}: {got} {want}")
+            self.assertTrue(math.isclose(got, want, rel_tol=1e-12, abs_tol=tol), f"{at}: {got} {want}")
         else:
             self.assertEqual(got, want, at)
 
     def check(self, counted_again):
         got, full = self.refresh()
         self.same(got, self.full_count())
+        # An all-time report reads the same saved tally. --json rounds to six
+        # places, so the last digits of a float can move the sixth by one.
+        report = lambda: json.loads(cli("--json", "--sessions", "--by", "day"))
+        with unittest.mock.patch.object(tm, "_recount", side_effect=tm._recount) as again:
+            saved = report()
+        self.assertTrue(full or not again.called, "the report counted every log again")
+        with unittest.mock.patch.object(tm, "settled_tally", tm.collect_views):
+            self.same(saved, report(), "--json", 1.01e-6)
         self.assertEqual(full, counted_again, "counted every log again" if full else "used the saved tally")
         return got
 
