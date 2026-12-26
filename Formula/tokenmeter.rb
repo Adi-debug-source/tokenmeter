@@ -1,8 +1,8 @@
 class Tokenmeter < Formula
   desc "What your AI coding would have cost at API rates"
   homepage "https://github.com/Adi-debug-source/tokenmeter"
-  url "https://github.com/Adi-debug-source/tokenmeter/archive/refs/tags/v1.5.0.tar.gz"
-  sha256 "f93b60eaafc54dfa8d54e4e520cb932e4f946cfc09c07c380ebba308367ba050"
+  url "https://github.com/Adi-debug-source/tokenmeter/archive/refs/tags/v1.5.1.tar.gz"
+  sha256 "19db6bce337e57890aed2ca327a680890e92e511de75da01d87564ec0fe1ff5c"
   license "MIT"
 
   depends_on macos: :monterey
