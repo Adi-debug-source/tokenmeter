@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.1, 26 December 2026
+
+For anyone sending a change. Nothing in the tool itself is different, and no
+figure moves.
+
+- The contributing guide says what a change is judged on: the least code that
+  does the job, every line explained, and no test removed or loosened to get
+  a pass.
+- A pull request opens with a short form: what it fixes or adds, how it was
+  tested, and which tests changed and why.
+
 ## 1.5.0, 22 December 2026
 
 - **The menu bar refreshes in about half a second instead of 8**, and in 65
