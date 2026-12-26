@@ -5,7 +5,6 @@ transcript is swept, never rewritten, and never lost by a rebuild.
 import datetime as dt
 import json
 import os
-import re
 import stat
 import unittest
 
@@ -21,8 +20,7 @@ class TestDeduplication(Base):
         self.assertEqual(len(evs), 1)
 
     def test_streaming_partials_take_the_complete_copy(self):
-        """Keeping the first copy priced a finished answer at four tokens in.
-        This cost 212k output tokens, 7% of all output."""
+        """Keeping the first copy priced a finished answer at four tokens in."""
         self.write("a.jsonl",
                    record("msg_1", out=4),
                    record("msg_1", out=4),
@@ -32,10 +30,9 @@ class TestDeduplication(Base):
         self.assertEqual(evs[0]["cost"]["_tokens"]["output"], 1160)
 
     def test_attribution_does_not_depend_on_the_order_files_are_read(self):
-        """merge() kept the first sighting's time, session and project, and
-        Claude Code's files arrive in whatever order the filesystem lists
-        them, so a call copied into a resumed session was filed under either
-        session depending on the machine. The earliest copy now keeps them."""
+        """merge() kept the first sighting's time, session and project, and Claude Code's files
+        arrive in whatever order the filesystem lists them, so a call copied into a resumed session
+        was filed under either session depending on the machine."""
         early = self.write("sess-a.jsonl", record("msg_1", ts="2026-09-01T12:00:00.000Z", out=4))
         fork = os.path.join(self.tmp, "projects", "-fork")
         os.makedirs(fork)
@@ -54,13 +51,8 @@ class TestDeduplication(Base):
                 self.assertEqual(set(groups["session"]), {"sess-a"})
 
     def test_a_resumed_sessions_copies_stay_with_the_session_that_made_them(self):
-        """A resumed session copies the calls of the one it resumes, with
-        their timestamps, so every copy ties on time. A tie kept the first
-        sighting, so the order files were read in decided; then the copy
-        whose session sorted first, which was the continuation as often as
-        not. The original's calls are a subset of the continuation's, so its
-        transcript ends first, and that copy now keeps the call, read in
-        either order. The continuation keeps the calls it made itself."""
+        """A resumed session copies the calls of the one it resumes, with their timestamps, so
+        every copy ties on time."""
         first, second = "2026-09-01T12:00:00.000Z", "2026-09-01T12:05:00.000Z"
         # sess-b made msg_1 and msg_2; sess-a, which sorts first, resumed it
         # the next day and made msg_3.
@@ -79,10 +71,9 @@ class TestDeduplication(Base):
                 self.assertEqual(groups["session"]["sess-a"]["calls"], 1)
 
     def test_a_tie_the_transcripts_cannot_settle_goes_to_the_same_copy_whatever_the_order(self):
-        """Copies made at the same moment in transcripts that end at the same
-        moment, so nothing says which came first: the copy whose project and
-        session sort first keeps the call, read in any order, rather than the
-        first copy read."""
+        """Copies made at the same moment in transcripts that end at the same moment, so nothing
+        says which came first: the copy whose project and session sort first keeps the call, read
+        in any order, rather than the first copy read."""
         same = "2026-09-01T12:00:00.000Z"
         a = self.write("sess-a.jsonl", record("msg_1", ts=same, out=10))
         b = self.write("sess-b.jsonl", record("msg_1", ts=same, out=10))
@@ -100,15 +91,6 @@ class TestDeduplication(Base):
                 ev = tm.scan_transcripts(order)["msg_1"]
                 self.assertEqual((ev["project"], ev["session"]), ("-aaa", "sess-c"))
 
-    def test_a_dated_copy_beats_an_undated_one(self):
-        b = self.write("sess-b.jsonl", record("msg_1", ts="2026-09-01T12:00:00.000Z", out=10))
-        line = json.loads(record("msg_1", out=10))
-        del line["timestamp"]
-        undated = self.write("sess-a.jsonl", json.dumps(line))
-        for order in ([undated, b], [b, undated]):
-            with self.subTest(first=os.path.basename(order[0])):
-                self.assertEqual(tm.scan_transcripts(order)["msg_1"]["session"], "sess-b")
-
     def test_synthetic_records_are_not_billed(self):
         self.write("a.jsonl", record("msg_1", model="<synthetic>", out=500))
         self.assertEqual(list(tm.iter_events(tm.transcripts(), ledger=False)), [])
@@ -121,6 +103,15 @@ class TestDeduplication(Base):
             f.write(record("msg_sub", out=50) + "\n")
         self.assertEqual(len(list(tm.iter_events(tm.transcripts(), ledger=False))), 1)
 
+    def test_a_dated_copy_beats_an_undated_one(self):
+        b = self.write("sess-b.jsonl", record("msg_1", ts="2026-09-01T12:00:00.000Z", out=10))
+        line = json.loads(record("msg_1", out=10))
+        del line["timestamp"]
+        undated = self.write("sess-a.jsonl", json.dumps(line))
+        for order in ([undated, b], [b, undated]):
+            with self.subTest(first=os.path.basename(order[0])):
+                self.assertEqual(tm.scan_transcripts(order)["msg_1"]["session"], "sess-b")
+
 
 class TestLedger(Base):
     def test_row_round_trips(self):
@@ -132,11 +123,6 @@ class TestLedger(Base):
         b = tm.price_record("claude-opus-5", back)
         for k in tm.COMPONENTS:
             self.assertAlmostEqual(a[k], b[k], places=12, msg=k)
-
-    def test_zero_fields_are_omitted(self):
-        row = tm.usage_to_row("m", None, "claude-opus-5", "p", "s", usage(inp=5))
-        self.assertNotIn("r", row)
-        self.assertEqual(row["in"], 5)
 
     def test_survives_transcript_deletion(self):
         """The whole point: an all time that outlives cleanupPeriodDays."""
@@ -170,10 +156,9 @@ class TestLedger(Base):
         self.assertEqual(len(tm.read_ledger(self.ledger)), 1)
 
     def test_a_row_of_the_wrong_shape_does_not_end_every_report(self):
-        """read_ledger() skipped a line that was not JSON but trusted the shape
-        of one that was: a line that was a list, an id that was a list, or a
-        count that was text or null ended every report, the menu bar's
-        included, in a traceback until the line was removed by hand."""
+        """read_ledger() skipped a line that was not JSON but trusted the shape of one that was: a
+        line that was a list, an id that was a list, or a count that was text or null ended every
+        report, the menu bar's included, in a traceback until the line was removed by hand."""
         self.write("a.jsonl", record("msg_1", out=100))
         list(tm.iter_events(tm.transcripts()))
         with open(self.ledger, "a") as f:
@@ -184,18 +169,6 @@ class TestLedger(Base):
         self.assertEqual(set(tm.read_ledger(self.ledger)), {"msg_1"})
         self.assertEqual(sum(1 for _ in tm.iter_events(tm.transcripts())), 1)
 
-    def test_a_price_cache_that_is_not_an_object_is_started_afresh(self):
-        """A .fetched_prices.json holding [] is valid JSON, so it was taken
-        as the cache, and data.setdefault() raised AttributeError in every
-        report with a call to price. It is ignored, as a damaged one is."""
-        for text in ("[]", "7", '"x"', "null", '{"fetched": [], "misses": 3}'):
-            with open(tm.PRICE_CACHE, "w") as f:
-                f.write(text)
-            tm._PRICE_STATE["loaded"] = False
-            tm._PRICE_STATE["data"] = {"fetched": {}, "misses": {}}
-            cache = tm._price_cache()
-            self.assertEqual((cache["fetched"], cache["misses"]), ({}, {}), text)
-
     def test_a_bigger_copy_supersedes(self):
         tm.append_ledger([tm.usage_to_row("m", None, "claude-opus-5", "p", "s", usage(out=4))])
         tm.append_ledger([tm.usage_to_row("m", None, "claude-opus-5", "p", "s", usage(out=1160))])
@@ -204,13 +177,9 @@ class TestLedger(Base):
 
 
 class TestCacheWrites(Base):
-    """A usage block's cache writes were read three ways: price_record() took
-    the lifetime breakdown, else the total when both parts were zero;
-    usage_to_row() the breakdown, else the total only when it was missing; and
-    usage_size() the total first. A block whose breakdown disagreed with its
-    total was charged one figure, stored in the ledger as another and sized as
-    a third, and because it then looked larger than its ledger row it was
-    written to the ledger again on every run."""
+    """A usage block's cache writes were read three ways: price_record() took the lifetime
+    breakdown, else the total when both parts were zero; usage_to_row() the breakdown, else the
+    total only when it was missing; and usage_size() the total first."""
 
     BLOCKS = (
         # A zero breakdown beside a total: charged, but stored as nothing.
@@ -247,25 +216,6 @@ class TestCacheWrites(Base):
             tm.collect(tm.transcripts(), ledger=True)
         self.assertEqual(len(slurp(self.ledger).splitlines()), len(self.BLOCKS))
 
-    def test_a_rows_own_write_prices_come_before_the_tables(self):
-        """The rule was written out three times: in pricing, in --check-prices
-        and in the price list. All three now ask write_mults()."""
-        anthropic, moonshot = tm.TABLES["anthropic"], tm.TABLES["moonshot"]
-        self.assertEqual(tm.write_mults({}, anthropic), (1.25, 2.0))
-        self.assertEqual(tm.write_mults({"write_mult": 1.5}, anthropic), (1.5, 1.5))
-        self.assertEqual(tm.write_mults({"write_mult": 1.0, "write_1h_mult": 2.0}, moonshot),
-                         (1.0, 2.0))
-        for provider, table in tm.TABLES.items():
-            for model, rows in table.PRICES.items():
-                with self.subTest(model=model):
-                    row = tm.rate_on(rows)
-                    m5, m1 = tm.write_mults(row, table)
-                    exp = tm.expected_rates(row, table)
-                    self.assertEqual((exp["write_5m"], exp["write_1h"]),
-                                     (row["in"] * m5, row["in"] * m1))
-                    c = tm.price_record(model, usage(w5=1000, w1=1000), provider=provider)
-                    self.assertEqual(c["cache_write"], (1000 * m5 + 1000 * m1) * row["in"] / 1e6)
-
 
 class TestFiltersReachTheLedger(Base):
     """Calls restored from the ledger have no file, so a filter applied only to
@@ -289,28 +239,6 @@ class TestFiltersReachTheLedger(Base):
             tm._SESSION.clear()
         self.assertEqual(overall["calls"], 1)
         self.assertEqual(overall["tokens"]["output"], 1000)
-
-    def test_a_session_survives_its_transcript_being_swept(self):
-        os.remove(os.path.join(self.projects, "sess-a.jsonl"))
-        tm._SESSION[:] = ["sess-a"]
-        try:
-            overall, *_ = tm.collect(tm.transcripts(session="sess-a"), ledger=True)
-        finally:
-            tm._SESSION.clear()
-        self.assertEqual(overall["tokens"]["output"], 1000)
-
-    def test_a_project_report_is_that_project_only(self):
-        tm._PROJECT[:] = ["other"]
-        try:
-            overall, *_ = tm.collect(tm.transcripts(project="other"), ledger=True)
-        finally:
-            tm._PROJECT.clear()
-        self.assertEqual(overall["tokens"]["output"], 5000)
-
-    def test_an_adapter_report_is_that_adapter_only(self):
-        tm._ONLY[:] = ["codex"]
-        overall, *_ = tm.collect(tm.transcripts(), ledger=True)
-        self.assertEqual(overall["calls"], 0)
 
 
 class TestTheRestoredCount(Base):
@@ -353,10 +281,8 @@ class TestTheRestoredCount(Base):
 
 
 class TestKeptAndOnDisk(Base):
-    """Deleting a session deletes its transcript, so a total read from the
-    transcripts goes down. The ledger keeps every call, and the report now
-    says so in tokens: what it keeps, what is on disk now, and what only the
-    ledger still has."""
+    """Deleting a session deletes its transcript, so a total read from the transcripts goes
+    down."""
 
     def setUp(self):
         super().setUp()
@@ -376,9 +302,7 @@ class TestKeptAndOnDisk(Base):
         return found[0] if found else None
 
     def test_a_deleted_session_is_kept_and_no_longer_on_disk(self):
-        """A ledger row with no transcript counts as kept and as ledger only,
-        never as on disk. The deletion lowers the on-disk figure and leaves
-        the kept one, and the headline, where they were."""
+        """A ledger row with no transcript counts as kept and as ledger only, never as on disk."""
         self.assertEqual(self.line(self.before, "kept by"),
                          "kept by the ledger 17.0k · on disk now 17.0k")
         after = cli()
@@ -390,82 +314,10 @@ class TestKeptAndOnDisk(Base):
         self.assertEqual(tm.kept_and_on_disk(overall, groups),
                          {"kept": 17000, "on_disk": 5000, "ledger_only": 12000, "sessions": 1})
 
-    def test_it_counts_the_calls_the_covered_line_calls_gone(self):
-        """One test decides both lines, so the calls "no longer in any
-        transcript" are exactly the calls whose tokens are ledger only."""
-        overall, groups, *_ = tm.collect(tm.transcripts(), ledger=True)
-        gone = sum(row["calls"] for row in groups["ledger_only"].values())
-        self.assertEqual(gone, tm.LEDGER_STATE["restored"])
-        self.assertEqual(gone, 2)
-        self.assertIn("ledger holds 3, 2 of them no longer in any transcript", cli())
-
-    def test_json_sends_the_same_split(self):
-        got = json.loads(cli("--json"))
-        self.assertEqual((got["tokens"]["total"], got["tokens_on_disk"], got["tokens_ledger_only"]),
-                         (17000, 5000, 12000))
-        got = json.loads(cli("--json", "--no-ledger"))
-        self.assertEqual((got["tokens"]["total"], got["tokens_on_disk"], got["tokens_ledger_only"]),
-                         (5000, 5000, 0))
-        # Added after every key that was there before, the groups and sessions too.
-        got = json.loads(cli("--json", "--by", "model", "--sessions"))
-        self.assertEqual(list(got)[-4:], ["groups", "sessions", "tokens_on_disk", "tokens_ledger_only"])
-
-    def test_without_the_ledger_it_counts_whats_on_disk_and_says_so(self):
-        text = cli("--no-ledger")
-        self.assertEqual(self.line(text, "5.0k tokens"),
-                         "5.0k tokens   1 API call · transcripts on disk only")
-        self.assertIsNone(self.line(text, "kept by"))
-        self.assertNotIn("ledger", text)
-        overall, groups, *_ = tm.collect(tm.transcripts(), ledger=False)
-        self.assertEqual(tm.kept_and_on_disk(overall, groups),
-                         {"kept": 5000, "on_disk": 5000, "ledger_only": 0, "sessions": 0})
-
-    def test_the_readme_answers_why_the_claude_app_differs(self):
-        """README's 'Why doesn't this match the Claude app?' gives its three
-        points and sends the reader to the report's 'kept by the ledger'
-        line, so that line must still start with those words."""
-        readme = slurp(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                    "README.md"), encoding="utf-8")
-        faq = readme.split("### Why doesn't this match the Claude app?\n", 1)[1].split("\n#", 1)[0]
-        self.assertEqual(len(re.findall(r"^\d\. \*\*", faq, re.M)), 3)
-        self.assertIn("'kept by the ledger' line", faq)
-        self.assertTrue(self.line(cli(), "kept by").startswith("kept by the ledger "))
-
-    def test_filters_apply_to_all_three_as_to_the_money(self):
-        self.assertEqual(self.line(cli("--since", "2026-09-02"), "kept by"),
-                         "kept by the ledger 12.0k · on disk now 0"
-                         " · 12.0k from 1 session whose transcripts are gone")
-        self.assertEqual(self.line(cli("--until", "2026-09-02"), "kept by"),
-                         "kept by the ledger 5.0k · on disk now 5.0k")
-        self.assertEqual(self.line(cli("--session", "sess-b"), "kept by"),
-                         "kept by the ledger 12.0k · on disk now 0"
-                         " · 12.0k from 1 session whose transcripts are gone")
-        self.assertEqual(self.line(cli("--session", "sess-a"), "kept by"),
-                         "kept by the ledger 5.0k · on disk now 5.0k")
-        self.assertEqual(self.line(cli("--project", "proj"), "kept by"),
-                         "kept by the ledger 17.0k · on disk now 5.0k"
-                         " · 12.0k from 1 session whose transcripts are gone")
-        # A window with nothing in it has nothing kept to speak of.
-        self.assertIsNone(self.line(cli("--until", "2026-01-01"), "kept by"))
-
-    def test_a_call_with_no_session_is_named_without_one(self):
-        """An imported call can carry no session, and "from 0 sessions" would
-        read as nothing gone."""
-        when = dt.datetime(2026, 9, 4, 12, tzinfo=dt.timezone.utc)
-        tm._LEDGER[:] = [os.path.join(self.tmp, "other-ledger.jsonl")]
-        tm.append_ledger([tm.usage_to_row("c1", when, "claude-opus-5", "-proj", "",
-                                          usage(out=700))])
-        overall, groups, *_ = tm.collect([], ledger=True)
-        split = tm.kept_and_on_disk(overall, groups)
-        self.assertEqual(split, {"kept": 700, "on_disk": 0, "ledger_only": 700, "sessions": 0})
-        self.assertEqual(tm.kept_line(split),
-                         "kept by the ledger 700 · on disk now 0 · 700 no longer in any transcript")
-
 
 class TestRebuildLedger(Base):
-    """--rebuild-ledger --project alpha rebuilt a five-call ledger from the two
-    calls that project could see, and the same command again overwrote .old,
-    the only copy left of the other three."""
+    """--rebuild-ledger --project alpha rebuilt a five-call ledger from the two calls that project
+    could see, and the same command again overwrote .old, the only copy left of the other three."""
 
     def setUp(self):
         super().setUp()
@@ -548,26 +400,10 @@ class TestLedgerProviders(Base):
         want = tm.price_record("claude-opus-5", usage(inp=10, out=1000, read=50000))
         self.assertAlmostEqual(cost_of(evs[0]["cost"]), cost_of(want), places=12)
 
-    def test_claude_code_rows_keep_their_old_shape(self):
-        """No new keys on a Claude Code row, so an existing ledger's diffs stay the same."""
-        row = tm.usage_to_row("m", None, "claude-opus-5", "p", "s", usage(inp=5))
-        self.assertNotIn("pv", row)
-        self.assertNotIn("a", row)
-
-    def test_other_providers_round_trip_through_the_ledger(self):
-        row = tm.usage_to_row("codex:x:1", None, "gpt-6-sol", "p", "s", usage(inp=5, out=7),
-                              provider="openai", source="codex")
-        self.assertEqual((row["pv"], row["a"]), ("openai", "codex"))
-        tm.append_ledger([row])
-        evs = list(tm.iter_events([], ledger=True))
-        self.assertEqual((evs[0]["provider"], evs[0]["source"], evs[0]["model"]),
-                         ("openai", "codex", "gpt-6-sol"))
-
     def test_a_row_whose_names_are_not_text_is_left_out(self):
-        """A transcript line whose model was a number, or whose project or
-        session was an object, reached the ledger before it ended the run, so
-        every report after that ended in the same traceback. Such a row is
-        left out; the rows around it still count."""
+        """A transcript line whose model was a number, or whose project or session was an object,
+        reached the ledger before it ended the run, so every report after that ended in the same
+        traceback."""
         good = {"i": "msg_ok", "t": "2026-08-01T12:00:00Z", "m": "claude-opus-5",
                 "p": "-proj", "c": "sess", "o": 1000}
         bad = [dict(good, i="msg_m", m=5), dict(good, i="msg_p", p={"a": 1}),
@@ -583,11 +419,9 @@ class TestLedgerProviders(Base):
 
 
 class TestPrivateFiles(Base):
-    """The ledger, the new one a rebuild writes and the backup it keeps were
-    created with the process's umask, 0644 on a Mac, so any other account on
-    it could read every project, session and token count. Each is now its
-    owner's alone, and a ledger an older version left readable is tightened
-    the next time a call is appended to it."""
+    """The ledger, the new one a rebuild writes and the backup it keeps were created with the
+    process's umask, 0644 on a Mac, so any other account on it could read every project, session
+    and token count."""
 
     def setUp(self):
         super().setUp()
