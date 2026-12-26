@@ -922,7 +922,7 @@ def write_limits(env: dict, now: dt.datetime) -> None:
                                       row("weekly_scoped", 44, reset, {"model": {"display_name": "Fable"}})],
                            "seven_day_breakdown": {"rows": [{"key": "claude_code", "percent_of_limit": 54}]}}}}, f)
     end = (reset - dt.timedelta(days=7)).timestamp()
-    who = hashlib.sha256(b"sam").hexdigest()[:12]
+    who = engine(env).limits.digest("sam")
     with open(env["TOKENMETER_LIMITS_CACHE"], "w", encoding="utf-8") as f:
         json.dump({"claude-code": {"reading": None, "who": who, "asked": 0, "weeks": [
             {"who": who, "start": end - 7 * 86400, "end": end, "percent": 84}]}}, f)

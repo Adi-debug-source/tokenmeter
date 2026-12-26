@@ -5,6 +5,7 @@ tokenmeter.py)."""
 import datetime as dt
 import json
 import os
+import shutil
 import stat
 import time
 import unittest
@@ -354,8 +355,14 @@ class TestAsking(Subscriptions):
         self.assertEqual(run.call_count, 1)
 
     def test_codex_limits_come_from_its_newest_session(self):
-        """Read from the token_count lines Codex writes them on."""
-        got = limits.codex_logged([os.path.join(FIXTURES, "codex")])
+        """Read from the token_count lines Codex writes them on. The three
+        files last written to are read, and a fresh checkout has them all
+        written at once, so which three was chance on GitHub."""
+        for i, name in enumerate(["remote_compaction"] * 3 + ["gen3_turn_context"]):
+            path = os.path.join(self.tmp, f"{i}.jsonl")
+            shutil.copy(os.path.join(FIXTURES, "codex", name + ".jsonl"), path)
+            os.utime(path, (self.now + i,) * 2)
+        got = limits.codex_logged([self.tmp])
         self.assertEqual(got["plan"], "Plus")
         self.assertEqual([(x["name"], x["percent"]) for x in got["limits"]], [("5h", 6.2), ("Week", 1.4)])
 

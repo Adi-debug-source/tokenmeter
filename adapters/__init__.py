@@ -16,6 +16,7 @@ and optionally:
 
   notes()          sentences the report must print about this run's figures
   reset()          clear per-run state before a scan
+  homes()          the harness's folders for further accounts, "~/.codex-work"
 
 The importer has no looks_like: it reads only the files named with --import
 and is never asked to recognise one, so it is not in ADAPTERS.

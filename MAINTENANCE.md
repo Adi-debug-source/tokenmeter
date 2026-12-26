@@ -292,7 +292,9 @@ the engine and run again: the figures should not move.
   questions at all.
 - Rows carry `pv` (provider) and `a` (source) only when they are not Anthropic
   and Claude Code, so rows written before other providers existed are still
-  read correctly, and Claude Code rows keep their original shape.
+  read correctly, and Claude Code rows keep their original shape. `h` is the
+  folder of a further account, `~/.claude-work`, and is absent for the
+  harness's own.
 - **`--rebuild-ledger` is the only destructive operation.** Not routine
   maintenance.
   - It can only rebuild from logs that still exist, so anything already

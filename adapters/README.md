@@ -28,6 +28,7 @@ A module in this folder, added to `ADAPTERS` in `__init__.py`, with:
 | `records(path)` | Yield `(key, event)` for every API call in one file. |
 | `notes()` *(optional)* | Sentences every report must print about this run's figures. |
 | `reset()` *(optional)* | Clear per-run state before a scan. |
+| `homes()` *(optional)* | The harness's folders for further accounts, as `~/.codex-work`, when each account keeps its own. `default_roots()` lists their logs as well. `adapters.common.other_homes()` finds them. |
 
 Each event is a dict:
 

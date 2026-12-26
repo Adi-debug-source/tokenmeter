@@ -136,12 +136,17 @@ def _claude_config(home: str) -> dict:
     return config if isinstance(config, dict) else {}
 
 
+def digest(account: str) -> str:
+    """Tells one account from another and cannot be turned back into it."""
+    return hashlib.pbkdf2_hmac("sha256", account.encode("utf-8"), b"tokenmeter", 100_000).hex()[:12]
+
+
 def claude_account(home: str = "") -> str:
     """A short digest that differs between accounts, "" when signed out. The
     account's own id, name and address are never kept."""
     account = _claude_config(home).get("oauthAccount")
     uuid = account.get("accountUuid") if isinstance(account, dict) else None
-    return hashlib.sha256(uuid.encode("utf-8")).hexdigest()[:12] if isinstance(uuid, str) and uuid else ""
+    return digest(uuid) if isinstance(uuid, str) and uuid else ""
 
 
 def claude_saved(home: str = "") -> dict | None:

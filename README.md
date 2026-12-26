@@ -56,7 +56,7 @@ It needs macOS 12 or later, Python 3.9 or later with no packages to install, and
 <summary>Updating and removing</summary>
 
 - **Updating.** Inside the clone, `git pull` and run `./install.sh` again. With Homebrew, `brew upgrade tokenmeter` and run `tokenmeter-setup` again: the formula lives in this repository, and Homebrew cannot write to your home folder itself, which is why setup is a separate step.
-- **Removing.** `./install.sh --uninstall` inside the clone, or `tokenmeter-setup --uninstall` then `brew uninstall tokenmeter`. Your usage history is kept. Files are moved to the Bin rather than deleted, except the login item's generated plist, which is removed.
+- **Removing.** `./install.sh --uninstall` inside the clone, or `tokenmeter-setup --uninstall` then `brew uninstall tokenmeter`. Your usage history is kept; the past weeks of your plans' limits go to the Bin with the engine, in `.limits.json`. Files are moved to the Bin rather than deleted, except the login item's generated plist, which is removed.
 
 </details>
 
