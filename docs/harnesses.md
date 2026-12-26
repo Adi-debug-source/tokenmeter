@@ -4,7 +4,7 @@ Tokenmeter finds each harness's logs by itself. Each reader carries a verificati
 
 | Harness | Status | What it reads |
 |---|---|---|
-| Claude Code | **verified** | `~/.claude/projects`, and `projects` in any folder beside it named `~/.claude-*`, one for each further account (or only `$CLAUDE_CONFIG_DIR/projects` when that is an absolute path; any other value is named in a note), subagents and workflow agents included. A `CLAUDE_CONFIG_DIR` set in Claude Code's settings files is not followed |
+| Claude Code | **verified** | `~/.claude/projects`, and `projects` in any folder beside it named `~/.claude-*` that holds its own `.claude.json`, one for each further account (or only `$CLAUDE_CONFIG_DIR/projects` when that is an absolute path; any other value is named in a note), subagents and workflow agents included. A `CLAUDE_CONFIG_DIR` set in Claude Code's settings files is not followed |
 | OpenAI Codex CLI | unverified | `~/.codex/sessions` and `archived_sessions`, and the same in any `~/.codex-*` (or only under `$CODEX_HOME` when that is an absolute path; an empty value counts as unset, and any other is named in a note); the sessions Codex compresses after a week need Python 3.14, the `zstd` command or the `zstandard` package |
 | Gemini CLI | unverified | `~/.gemini/tmp/*/chats`, and `~/.cache/.gemini/tmp/*/chats` under the macOS sandbox (or the same two under `$GEMINI_CLI_HOME`, which stands in for the home folder) |
 | OpenCode | unverified | `~/.local/share/opencode/opencode*.db` (or under `$XDG_DATA_HOME` when that is an absolute path; an empty value counts as unset, and any other is named in a note) |

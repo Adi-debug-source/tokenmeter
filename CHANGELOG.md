@@ -19,7 +19,8 @@
 - **A second account's calls are counted.** Folders named `~/.claude-*` and
   `~/.codex-*` are read beside the usual ones, as Claude Code's documentation
   has each account keep its own. If you have one, your totals go up by what was
-  used in it. A copy of a folder adds nothing, since each call is counted once.
+  used in it. A Claude folder counts as an account when it holds its own
+  `.claude.json`, so a plain copy of `~/.claude` is left alone.
 - Codex's limits are read from its logs and, like its reader, are not yet
   checked against real ones.
 - The first refresh after updating counts everything again, once.

@@ -61,18 +61,21 @@ def default_roots() -> list:
     read and notes() says so. A CLAUDE_CONFIG_DIR set in Claude Code's own
     settings files rather than the environment is not followed."""
     base = os.environ.get(CONFIG_ENV)
-    if base is None or _unfollowed() is not None:
-        base = os.path.expanduser(DEFAULT_CONFIG)
-    return [os.path.join(base, "projects")] + [os.path.join(os.path.expanduser(h), "projects") for h in homes()]
+    if base is not None and _unfollowed() is None:
+        return [os.path.join(base, "projects")]
+    return [os.path.join(os.path.expanduser(h), "projects") for h in [DEFAULT_CONFIG] + homes()]
 
 
 def homes() -> list:
     """The configuration folders of further accounts, as "~/.claude-work":
     Claude Code's documentation has each account given a CLAUDE_CONFIG_DIR of
-    its own, named so. None when the variable says which one to read."""
-    if os.environ.get(CONFIG_ENV) is not None and _unfollowed() is None:
-        return []
-    return other_homes(DEFAULT_CONFIG, "projects")
+    its own, named so. An account keeps its .claude.json in that folder, and a
+    copy of ~/.claude has none. Only the one the variable names, when it names
+    one of them."""
+    found, base = other_homes(DEFAULT_CONFIG, "projects", ".claude.json"), os.environ.get(CONFIG_ENV)
+    if base is None or _unfollowed() is not None:
+        return found
+    return [h for h in found if os.path.expanduser(h) == os.path.normpath(base)]
 
 
 # Whether this scan read a transcript inside the default projects folder,

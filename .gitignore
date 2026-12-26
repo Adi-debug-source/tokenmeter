@@ -8,7 +8,7 @@ costbar/.mkicon
 .fx_rates.json
 .today_cost.json
 .fetched_prices.json
-.limits.json
+.limits.json*
 .scan_cache.db*
 *.tmp
 

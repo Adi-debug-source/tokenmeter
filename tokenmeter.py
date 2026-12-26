@@ -1061,7 +1061,9 @@ def merge(best: dict, key, ev: dict) -> None:
             for field in ATTRIBUTION:
                 prev[field] = ev[field]
             prev["_end"] = ev.get("_end")
-            prev["home"] = ev.get("home", "")
+        # In two accounts' folders only when one was copied from the other:
+        # the harness's own folder keeps it.
+        prev["home"] = min(prev.get("home", ""), ev.get("home", ""))
         return
     ev["_size"] = size
     best[key] = ev
@@ -2040,6 +2042,14 @@ def subscription_of(ev: dict) -> str:
     return f"host:{ev.get('via') or ev['provider']}"
 
 
+def price_from(cost: dict) -> str:
+    """Where a call's price came from: a checked "table", "looked up" online,
+    "estimated" from another model's, or "none"."""
+    if cost.get("_no_table"):
+        return "none"
+    return "estimated" if cost["_unknown_model"] else "looked up" if cost["_fetched"] else "table"
+
+
 class _Tally:
     """One view's figures, built up one priced call at a time: the whole run,
     or one harness's share of it. Every face reads these and adds nothing."""
@@ -2071,8 +2081,8 @@ class _Tally:
         self.unknown = set()
         # Models priced from a rate looked up online: (provider, model) -> source.
         self.fetched = {}
-        # (SLOT_SECONDS since 1970, subscription, model) -> cost, for the
-        # windows a subscription resets on, which are not whole days.
+        # (SLOT_SECONDS since 1970, subscription, model, price_from()) -> cost,
+        # for the windows a subscription resets on, which are not whole days.
         self.slots = defaultdict(float)
 
     def add(self, ev):
@@ -2097,8 +2107,8 @@ class _Tally:
             add_to_row(g["day_provider"][(day, ev["provider"])], ev)
             add_to_row(g["hour"]["%02d" % local.hour], ev)
             add_to_row(g["weekday"][str(local.weekday())], ev)
-            self.slots[(int(ev["when"].timestamp() // SLOT_SECONDS), subscription_of(ev), ev["model"])] += sum(
-                ev["cost"][c] for c in COMPONENTS)
+            self.slots[(int(ev["when"].timestamp() // SLOT_SECONDS), subscription_of(ev), ev["model"],
+                        price_from(ev["cost"]))] += sum(ev["cost"][c] for c in COMPONENTS)
         if ev["cost"]["_unknown_model"]:
             self.unknown.add(unknown_label(ev["model"], ev["provider"]))
         elif ev["cost"]["_fetched"]:
@@ -3792,20 +3802,43 @@ WEEK = 7 * 86400
 # Below this much of a week a whole-number percentage is too coarse to
 # divide by.
 SHARE_FLOOR = 5
+PRICE_NOTES = {"none": "Leaves out models with no price", "estimated": "Includes estimated prices",
+               "looked up": "Includes prices looked up online"}
 HOST_NAMES = {"openrouter": "OpenRouter", "github-copilot": "GitHub Copilot", "opencode": "OpenCode Zen"}
 
 
 def _saved_limits() -> dict:
-    """{subscription: {"reading", "who", "asked", "weeks"}}, as last saved."""
+    """{subscription: {"reading", "who", "asked", "weeks"}}, as last saved.
+    Its weeks are written down nowhere else, so one damaged entry costs only
+    itself, and a file that cannot be read is put aside, not written over."""
     try:
         with open(LIMITS_CACHE, encoding="utf-8") as f:
-            saved = json.load(f, parse_constant=_no_constant)
-        return {key: {"reading": one["reading"], "who": str(one["who"]), "asked": float(one["asked"]),
-                      "weeks": [{"who": str(w["who"]), "start": float(w["start"]), "end": float(w["end"]),
-                                 "percent": float(w["percent"])} for w in one["weeks"]]}
-                for key, one in saved.items()}
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            saved = json.load(f, parse_constant=_no_constant).items()
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError, AttributeError):
+        try:
+            os.replace(LIMITS_CACHE, LIMITS_CACHE + ".damaged")
+        except OSError:
+            pass
+        return {}
+
+    def week(w):
+        try:
+            w = {"who": str(w["who"]), "start": limits.moment(w["start"]), "end": limits.moment(w["end"]),
+                 "percent": float(w["percent"])}
+            return None if None in w.values() else w
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    out = {}
+    for key, one in saved:
+        try:
+            out[key] = {"reading": limits.kept(one["reading"]), "who": str(one["who"]), "asked": float(one["asked"]),
+                        "weeks": [w for w in map(week, one["weeks"]) if w]}
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
 
 
 def follow_week(weeks: list, reading: dict, who: str) -> None:
@@ -3827,15 +3860,19 @@ def follow_week(weeks: list, reading: dict, who: str) -> None:
 
 
 def read_limits(ask: bool, now: float) -> dict:
-    """Every Claude and Codex account found on this Mac with its newest limits:
-    {subscription: {"reading", "who", "asked", "weeks", "home"}}. ask starts
+    """Every Claude and Codex account whose logs this run reads, with its
+    newest limits: {subscription: {"reading", "who", "asked", "weeks", "home"}}. ask starts
     Claude Code for them, at most every LIMITS_TTL seconds and never offline."""
     saved, out = _saved_limits(), {}
     was = json.dumps(saved)
     for adapter in (claude_code, codex):
         if adapter.NAME not in active_adapters(every=True):
             continue
-        for home in [""] + _homes(adapter):
+        folders = {h: os.path.join(os.path.expanduser(h), "") for h in _homes(adapter)}
+        roots = defaultdict(list)
+        for root in adapter_roots(adapter.NAME):
+            roots[next((h for h, folder in folders.items() if root.startswith(folder)), "")].append(root)
+        for home in sorted(roots):
             key = f"{adapter.NAME}:{home}" if home else adapter.NAME
             who = limits.claude_account(home) if adapter is claude_code else ""
             one = saved.get(key) or {"reading": None, "who": who, "asked": 0.0, "weeks": []}
@@ -3846,17 +3883,15 @@ def read_limits(ask: bool, now: float) -> dict:
                     one["asked"] = now
                     found.append(limits.claude_asked(home, now))
             else:
-                base = os.path.join(os.path.expanduser(home), "") if home else ""
-                found.append(limits.codex_logged([r for r in adapter_roots(adapter.NAME) if r.startswith(base)
-                                                  and (home or not any(r.startswith(os.path.expanduser(h) + os.sep)
-                                                                       for h in _homes(adapter)))]))
+                found.append(limits.codex_logged(roots[home]))
             # The newest, and of two as old the one read last.
             reading = max(filter(None, reversed(found)), key=lambda r: r["asof"], default=None)
             if reading:
                 follow_week(one["weeks"], reading, who)
             out[key] = dict(one, reading=reading, who=who)
-    if json.dumps(out) != was:
-        _save_limits(out)
+    # An account this run did not look at keeps what was known of it.
+    if json.dumps({**saved, **out}) != was:
+        _save_limits({**saved, **out})
     for key in out:
         out[key]["home"] = key.partition(":")[2]
     return out
@@ -3900,7 +3935,8 @@ def top_models(models: list) -> list:
         return named
     rest = named[3:]
     return named[:3] + [{"name": f"{len(rest)} others", "total": sum(m["total"] for m in rest),
-                         "share": sum(m["share"] for m in rest)}]
+                         "share": sum(m["share"] for m in rest),
+                         "price": "none" if all(m["price"] == "none" for m in rest) else "table"}]
 
 
 def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = False) -> list:
@@ -3917,8 +3953,8 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
     first: dict = {}
     same = {key: first.setdefault(one["who"], key) if one["who"] else key for key, one in accounts.items()}
     calls = defaultdict(list)
-    for (slot, key, model), cost in slots.items():
-        calls[same.get(key, key)].append((slot * SLOT_SECONDS, model, cost))
+    for (slot, key, model, price), cost in slots.items():
+        calls[same.get(key, key)].append((slot * SLOT_SECONDS, (model, price), cost))
 
     def spent(key, start, end=math.inf):
         by = defaultdict(float)
@@ -3936,19 +3972,25 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         one = accounts.get(key) or {"reading": None, "who": "", "weeks": [], "home": ""}
         reading = one["reading"] or {"plan": "", "asof": None, "limits": [], "own_percent": None}
         # A window that has ended says nothing about the one after it.
-        live = [x for x in reading["limits"] if not x["resets_at"] or x["resets_at"] > now]
+        live = [x for x in reading["limits"] if (x["resets_at"] or reading["asof"] + x["span"]) > now]
         mine = [w for w in one["weeks"] if w["who"] == one["who"]]
         week = mine[-1] if mine and mine[-1]["end"] > now else None
         start = week["start"] if week else now - WEEK
         by = spent(key, start)
         total = sum(by.values())
-        if not live and not total:
+        # A further Codex folder with limits and no call of its own is a copy:
+        # nothing says which account it is.
+        if not by and (not live or (one["home"] and not one["who"])):
             continue
         source, host = key.partition(":")[0], key[5:]
         part = reading["own_percent"] if source == claude_code.NAME else week and week["percent"]
         before = [w for w in mine if w is not week]
-        models = [{"name": m, "total": c, "share": c / total if total else 0.0}
-                  for m, c in sorted(by.items(), key=lambda mc: -mc[1])]
+        models = [{"name": m, "total": c, "share": c / total if total else 0.0, "price": price}
+                  for (m, price), c in sorted(by.items(), key=lambda mc: -mc[1])]
+        prices = {m["price"] for m in models}
+        shared = any(w["who"] != one["who"] and w["end"] > start for w in one["weeks"])
+        # Set against what was spent by the time the percentage was read.
+        read = sum(spent(key, start, reading["asof"] + SLOT_SECONDS).values()) if week and reading["asof"] else 0.0
         out.append({
             "id": key,
             "name": {claude_code.NAME: "Claude", codex.NAME: "Codex"}.get(
@@ -3962,12 +4004,13 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
             "limits": [{"name": printable(x["name"]), "percent": int(x["percent"]), "resets_at": x["resets_at"],
                         "when": reset_text(x["name"], x["resets_at"], now)} for x in live],
             "week": {"start": start, "end": week and week["end"], "total": total,
-                     "per_percent": total / part if week and part and part >= SHARE_FLOOR else None,
-                     "models": models, "top": top_models(models)},
+                     "per_percent": read / part if read and part and part >= SHARE_FLOOR and not shared else None,
+                     "models": models, "top": top_models(models), "priced": prices != {"none"},
+                     "notes": [note for price, note in PRICE_NOTES.items() if price in prices]},
             "weeks": [{"start": w["start"], "end": w["end"], "percent": int(w["percent"]),
                        "total": sum(spent(key, w["start"], w["end"]).values())}
                       for w in (before if every_week else before[-1:])][::-1],
-            "shared": any(w["who"] != one["who"] and w["end"] > start for w in one["weeks"]),
+            "shared": shared,
         })
     return out
 
@@ -3995,9 +4038,14 @@ def print_subscriptions(found: list) -> None:
             print(f"    {DIM}as of {one['as_of']}{RESET}")
         week = one["week"]
         title = f"Since {day(week['start'])}" if week["end"] else "Last 7 days"
-        print(f"    {title:<24}{money(week['total']):>12}  {DIM}at API rates{RESET}")
+        total = money(week["total"]) if week["priced"] else "no price"
+        print(f"    {title:<24}{total:>12}  {DIM}at API rates{RESET}")
         for m in week["models"]:
-            print(f"      {DIM}{m['name']:<22}{RESET}{money(m['total']):>12}  {DIM}{m['share'] * 100:.0f}%{RESET}")
+            cost = "no price" if m["price"] == "none" else money(m["total"])
+            about = {"none": "", "table": f"{m['share'] * 100:.0f}%"}.get(m["price"], f"{m['share'] * 100:.0f}%, {m['price']}")
+            print(f"      {DIM}{m['name']:<22}{RESET}{cost:>12}  {DIM}{about}{RESET}")
+        for note in week["notes"]:
+            print(f"    {YELLOW}{note}{RESET}")
         if week["per_percent"]:
             print(f"    {'1% of the week, about':<24}{money(week['per_percent']):>12}")
         if one["shared"]:

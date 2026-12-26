@@ -11,12 +11,15 @@ import AppKit
 
 struct Subscription {
     struct Limit { let name: String; let percent: Int; let when: String }
-    struct Model { let name: String; let total: Double; let share: Double }
+    struct Model { let name: String; let total: Double; let share: Double; let isPriced: Bool }
 
     let id, name, logo, plan, account, asOf: String
     let limits: [Limit]
     let models: [Model]
     let total: Double
+    let isPriced: Bool
+    /// What must be said about the prices, such as that some are estimated.
+    let notes: [String]
     let perPercent: Double?
     let followsReset: Bool
     let lastWeek: (total: Double, percent: Int)?
@@ -38,9 +41,12 @@ struct Subscription {
             Limit(name: $0["name"] as? String ?? "", percent: $0["percent"] as? Int ?? 0, when: $0["when"] as? String ?? "")
         }
         models = (week["top"] as? [[String: Any]] ?? []).map {
-            Model(name: $0["name"] as? String ?? "", total: $0["total"] as? Double ?? 0, share: $0["share"] as? Double ?? 0)
+            Model(name: $0["name"] as? String ?? "", total: $0["total"] as? Double ?? 0, share: $0["share"] as? Double ?? 0,
+                  isPriced: $0["price"] as? String != "none")
         }
         total = week["total"] as? Double ?? 0
+        isPriced = week["priced"] as? Bool ?? true
+        notes = week["notes"] as? [String] ?? []
         perPercent = week["per_percent"] as? Double
         followsReset = week["end"] is Double
         lastWeek = (json["weeks"] as? [[String: Any]])?.first.map {
@@ -301,8 +307,12 @@ final class CardView: NSView {
         lines += one.limits.map { .limit($0, BeadStyle.colour(at: $0.percent, of: one.logo)) }
         if !one.asOf.isEmpty && !one.limits.isEmpty { lines.append(.note("as of \(one.asOf)")) }
         if !one.limits.isEmpty { lines.append(.rule) }
-        lines.append(.amount(one.followsReset ? "API price, this week" : "API price, last 7 days", "", money(one.total), true))
-        lines += one.models.map { .amount($0.name, String(format: "%.0f%%", $0.share * 100), money($0.total), false) }
+        lines.append(.amount(one.followsReset ? "API price, this week" : "API price, last 7 days", "", one.isPriced ? money(one.total) : "no price", true))
+        lines += one.models.map {
+            $0.isPriced ? .amount($0.name, String(format: "%.0f%%", $0.share * 100), money($0.total), false)
+                : .amount($0.name, "", "no price", false)
+        }
+        lines += one.notes.map(Line.note)
         if let one = one.perPercent { lines.append(.amount("1% of the week", "", "\u{2248} \(money(one))", false)) }
         if let last = one.lastWeek { lines.append(.amount("Last week, \(last.percent)% used", "", money(last.total), false)) }
         if one.shared { lines.append(.note("Every account used in this folder")) }
@@ -501,6 +511,7 @@ final class BeadsView: NSView {
         chosen = found.firstIndex { $0.id == id } ?? 0
         guard !found.isEmpty else {
             isOpen = false
+            drag = nil
             stopWatching()
             panel.orderOut(nil)
             return
@@ -625,7 +636,8 @@ final class BeadsView: NSView {
             element.setAccessibilityParent(self)
             element.setAccessibilityLabel([one.name, one.plan, one.account].filter { !$0.isEmpty }.joined(separator: " "))
             element.setAccessibilityValue((one.limits.map { "\($0.name) \($0.percent)% used, \($0.when)" }
-                + ["\(money(one.total)) at API rates \(one.followsReset ? "this week" : "in the last 7 days")"]).joined(separator: "; "))
+                + ["\(one.isPriced ? money(one.total) : "no price") at API rates \(one.followsReset ? "this week" : "in the last 7 days")"]
+                + one.notes).joined(separator: "; "))
             element.setAccessibilityFrameInParentSpace(bead.frame)
             return element
         })

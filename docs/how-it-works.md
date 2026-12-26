@@ -61,11 +61,12 @@ Flipping it changes the menu bar and the rows at once. The status line's setting
 
 - **The limits are the tool's own.** Claude Code gives them for the account it is signed in to; Codex writes them in its logs. A reading more than ten minutes old says when it is from.
 - **A week is the plan's week**, from one weekly reset to the next, to within ten minutes. Without a weekly limit it is the last 7 days, and says so.
-- **1% of the week** is this week's cost divided by the share of the weekly limit used. Claude's chats and Cowork use the same limit and leave no log, so for Claude it is Claude Code's own part of the limit that is divided by. Below 5% it is not shown, because a whole-number percentage is too coarse.
+- **1% of the week** is this week's cost, up to when the limit was last read, divided by the share of the weekly limit used by then. Claude's chats and Cowork use the same limit and leave no log, so for Claude it is Claude Code's own part of the limit that is divided by. Below 5% it is not shown, because a whole-number percentage is too coarse.
 - **Past weeks are kept from the day Tokenmeter first sees them**, because no log says when one began.
 - **A model's percentage is its share of the API price**, never of the limit, which nobody reports by model.
-- **Only a plan's own calls count towards it.** Another maker's model run through Claude Code or Codex is listed under whoever served it.
-- **Two accounts used in one folder cannot be told apart**, since no log names the account, and the card says so.
+- **Only a plan's own calls count towards it.** Another maker's model run through Claude Code or Codex is in no plan's week; `--by model` has it.
+- **Two accounts used in one folder cannot be told apart**, since no log names the account; the card says so, and leaves out what 1% comes to.
+- **A price that is not from a checked table is said to be** estimated or looked up online, and a model with no price is shown with none, never as $0.00.
 
 ## What orchestration costs
 

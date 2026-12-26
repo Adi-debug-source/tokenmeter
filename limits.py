@@ -46,13 +46,43 @@ def _number(v):
     return float(v)
 
 
+def moment(v):
+    """v when it can be a time in seconds, 2001 to 2286, else None: one in
+    milliseconds is no date that can be shown."""
+    return v if _number(v) is not None and 1e9 < v < 1e10 else None
+
+
 def _epoch(text):
     when = parse_time(text) if isinstance(text, str) else None
     return when.timestamp() if when else None
 
 
-def _limit(name, percent, resets_at):
-    return {"name": name, "percent": percent, "resets_at": resets_at}
+def _limit(name, percent, resets_at, span=None):
+    """span is how long the limit's window is, in seconds. Claude does not
+    say, but has only the five hours and weeks."""
+    return {"name": name, "percent": percent, "resets_at": moment(resets_at),
+            "span": span or (5 * 3600 if name == "5h" else 7 * 86400)}
+
+
+def kept(reading) -> dict | None:
+    """A saved reading, or None when it is not one."""
+    try:
+        found = [_limit(str(x["name"]), _number(x["percent"]), x["resets_at"], _number(x["span"]))
+                 for x in reading["limits"]]
+        if moment(reading["asof"]) is None or any(x["percent"] is None for x in found):
+            return None
+        return {"plan": str(reading["plan"]), "asof": reading["asof"], "limits": found,
+                "own_percent": _number(reading["own_percent"])}
+    except (KeyError, TypeError):
+        return None
+
+
+def _written(path) -> float:
+    """When a file was last written; 0 for one that has gone, or a link to it."""
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0.0
 
 
 def _claude_reading(rates, plan, asof) -> dict | None:
@@ -117,13 +147,13 @@ def claude_account(home: str = "") -> str:
 def claude_saved(home: str = "") -> dict | None:
     """The limits Claude Code last kept for itself, which can be hours old."""
     config = _claude_config(home)
-    kept, account = config.get("cachedUsageUtilization"), config.get("oauthAccount")
-    if not isinstance(kept, dict) or not isinstance(account, dict):
+    saved, account = config.get("cachedUsageUtilization"), config.get("oauthAccount")
+    if not isinstance(saved, dict) or not isinstance(account, dict):
         return None
-    asof = _number(kept.get("fetchedAtMs"))
-    if asof is None or kept.get("accountUuid") != account.get("accountUuid"):
+    asof = moment((_number(saved.get("fetchedAtMs")) or 0) / 1000)
+    if asof is None or saved.get("accountUuid") != account.get("accountUuid"):
         return None
-    return _claude_reading(kept.get("utilization"), _plan(account.get("organizationType")), asof / 1000)
+    return _claude_reading(saved.get("utilization"), _plan(account.get("organizationType")), asof)
 
 
 def claude_programs() -> list:
@@ -131,7 +161,7 @@ def claude_programs() -> list:
     app's own copy last, its newest version first."""
     found = [shutil.which("claude")]
     for place in CLAUDE_PLACES:
-        found += sorted(glob.glob(os.path.expanduser(place)), key=os.path.getmtime, reverse=True)
+        found += sorted(glob.glob(os.path.expanduser(place)), key=_written, reverse=True)
     return list(dict.fromkeys(p for p in found if p and os.access(p, os.X_OK)))
 
 
@@ -149,6 +179,8 @@ def claude_asked(home: str = "", now: float = 0.0) -> dict | None:
         try:
             out = subprocess.run([program] + CLAUDE_ASK, input=ask, stdout=subprocess.PIPE, cwd="/", env=env,
                                  stderr=subprocess.DEVNULL, timeout=ASK_SECONDS, encoding="utf-8").stdout
+        except subprocess.TimeoutExpired:
+            return None  # the others would keep the menu bar waiting as long
         except (OSError, ValueError, subprocess.SubprocessError):
             continue
         for line in out.splitlines():
@@ -167,7 +199,7 @@ def codex_logged(roots: list) -> dict | None:
     three sessions last written to under these folders."""
     paths = [p for root in roots for p in glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True)]
     newest = None
-    for path in sorted(paths, key=os.path.getmtime)[-3:]:
+    for path in sorted(paths, key=_written)[-3:]:
         try:
             with open(path, encoding="utf-8", errors="ignore") as f:
                 lines = [line for line in f if '"rate_limits"' in line]
@@ -196,7 +228,7 @@ def _codex_reading(line: str) -> dict | None:
             if percent is None or not minutes:
                 continue
             name = "Week" if minutes == 10080 else f"{minutes / 60:g}h" if minutes < 1440 else f"{minutes / 1440:g} days"
-            limits.append(_limit(name, percent, _number(window.get("resets_at"))))
+            limits.append(_limit(name, percent, _number(window.get("resets_at")), minutes * 60))
         plan = _plan(rates.get("plan_type"))
     except (ValueError, TypeError, KeyError, AttributeError):
         return None

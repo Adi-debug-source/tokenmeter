@@ -166,18 +166,17 @@ def default_roots() -> list:
     so it reads ~/.codex instead and notes() names the value.
     """
     home = os.environ.get("CODEX_HOME", "")
-    if not home or _unfollowed_home():
-        home = os.path.expanduser("~/.codex")
-    return [os.path.join(os.path.expanduser(h), d) for h in [home] + homes()
-            for d in ("sessions", "archived_sessions")]
+    found = [home] if home and not _unfollowed_home() else ["~/.codex"] + homes()
+    return [os.path.join(os.path.expanduser(h), d) for h in found for d in ("sessions", "archived_sessions")]
 
 
 def homes() -> list:
     """The folders of further accounts beside ~/.codex, as "~/.codex-work".
-    None when CODEX_HOME says which one to read."""
-    if os.environ.get("CODEX_HOME") and not _unfollowed_home():
-        return []
-    return other_homes("~/.codex", "sessions")
+    Only the one CODEX_HOME names, when it names one of them."""
+    found, home = other_homes("~/.codex", "sessions"), os.environ.get("CODEX_HOME")
+    if not home or _unfollowed_home():
+        return found
+    return [h for h in found if os.path.expanduser(h) == os.path.normpath(home)]
 
 
 def _first_meta(path: str) -> dict:

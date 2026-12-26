@@ -137,14 +137,14 @@ def home_note(var: str, value: str, label: str, default: str, what: str) -> str:
             f"instead, and {label} {what} kept elsewhere are not counted")
 
 
-def other_homes(default: str, logs: str) -> list:
+def other_homes(default: str, *holding: str) -> list:
     """The folders beside a harness's own whose names start with its name and
-    a hyphen and that hold a folder of logs, as "~/.claude-work". A link to
+    a hyphen and that hold everything named, as "~/.claude-work". A link to
     one already listed is the same folder and is left out."""
     seen, out = {os.path.realpath(os.path.expanduser(default))}, []
     for path in sorted(glob.glob(glob.escape(os.path.expanduser(default)) + "-*")):
         real = os.path.realpath(path)
-        if real not in seen and os.path.isdir(os.path.join(path, logs)):
+        if real not in seen and all(os.path.exists(os.path.join(path, x)) for x in holding):
             seen.add(real)
             out.append(os.path.join("~", os.path.basename(path)))
     return out
