@@ -10,7 +10,7 @@ A Python tool that prices the local usage logs of Claude Code and other harnesse
 
 ## Commands
 
-- Test: `python3 tests/test_tokenmeter.py` (the gate: a Stop hook runs it at the end of every turn; the whole suite in about ten seconds, standard library only, no network; one area alone runs as `python3 tests/test_ledger.py`)
+- Test: `python3 tests/test_tokenmeter.py` (the gate: run it before every commit, nothing runs it for you; 212 tests in about four seconds, standard library only, no network; one area alone runs as `python3 tests/test_ledger.py`)
 - Run: `python3 tokenmeter.py`, with `--by model`, `--by source`, `--sessions`, `--json`, `--summary-json`, `--html`, `--check-prices`
 - Prices document: `python3 tokenmeter.py --list-prices --markdown > docs/prices.md`
 - Install locally: `./install.sh`
@@ -25,7 +25,7 @@ The table in MAINTENANCE.md, 'How it fits together', names every part. In short:
 - Arithmetic lives in `tokenmeter.py` and nowhere else: an adapter never prices, a price file never adds up, and a figure the menu bar or a script needs is added to `--summary-json` rather than computed again. Six past bugs were a second copy of some logic drifting from the first.
 - `--json` and `--summary-json` only ever gain keys, appended after the existing ones, because the menu bar and scripts read them by name.
 - `money()` and `toks()` exist three times on purpose (Python, Swift in `costbar/main.swift`, JavaScript in `dashboard/dashboard.js`) and follow one rule each. A change to one is a change to all three, or the same figure reads differently in different places.
-- A rate change is a new dated row in its table; the old row is never edited. Every rate is pinned by a test typed from the provider's page, and `docs/prices.md` and the README's price table must match the tables or a test fails.
+- A rate change is a new dated row in its table; the old row is never edited. Every rate is a line in `tests/pinned_rates.txt`, typed from the provider's page, and `docs/prices.md` and the README's price table must match the tables or a test fails.
 - Python 3.9 and up. `from __future__ import annotations` stays at the top of the engine; CI compiles everything with `-W error` on 3.9, 3.13, 3.14 and 3.15 and runs the suite on each.
 - Every test names in its docstring the bug it guards, so a failure says what broke. A new test does the same. Tests build fixtures in a temp folder and fake every fetch.
 
@@ -43,6 +43,8 @@ The table in MAINTENANCE.md, 'How it fits together', names every part. In short:
 
 - Test what can break, not what types guarantee, trivial logic or copy. Extend an existing test or table first, at one layer: the lowest that fails without the fix, usually the engine.
 - No sleep, timeout or retry in a test; a flaky test is fixed, not retried.
+- After changing the dashboard or the menu bar, open it and try it with the mouse and the keys: no test does that for you.
+- A test is kept for what a person cannot undo or would be misled by: a wrong price, count or total, or unknown shown as 0; the ledger and its backups; private files and names; anything that goes online when it was told not to; a bug that really happened. Nothing for wording, layout, or a second proof of the same rule.
 - Proof follows the bug: a logic bug gets a failing test first, then the fix; a purely visual one in the dashboard or the menu bar gets before and after captures and no test.
 - Builds and any server run from your own shell, so they end with the session. Stop what you started by the process id you kept; never kill by matching a name, which can hit the installed menu bar app (`costbar/build.sh` stops and reloads it through launchd).
 - No comment unless it records a constraint, an outside quirk or a fact the code cannot show.

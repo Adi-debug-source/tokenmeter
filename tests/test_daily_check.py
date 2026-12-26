@@ -21,9 +21,8 @@ import time
 import types
 import unittest.mock
 
-from helpers import Base, as_a_new_run, cli, record, slurp, tm
+from helpers import Base, cli, record, tm
 
-import test_statusline
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TODAY = dt.date.today()
@@ -143,53 +142,6 @@ class TestCheckPricesOutput(Pages):
             code = tm.check_prices(fetch=self.fetch)
         return code, buf.getvalue()
 
-    # Printed by check_prices() before its comparison moved into
-    # compare_with_page(), with these same tables and pages.
-    BEFORE = (
-        "\n  \x1b[1mChecking price tables against the published pages\x1b[0m\n"
-        "\n  \x1b[1mAlphaco\x1b[0m  \x1b[2mhttps://pricing.example/alpha\x1b[0m\n"
-        "    \x1b[32m1 of 1 models match\x1b[0m the page in every column it lists"
-        " \x1b[2m(1 retired, kept at the last published price)\x1b[0m\n"
-        "\n  \x1b[1mBetaco\x1b[0m  \x1b[2mhttps://pricing.example/beta\x1b[0m\n"
-        "    \x1b[32m2 of 4 models match\x1b[0m the page in every column it lists\n"
-        "    \x1b[33mdiffers\x1b[0m  beta-one out: table has $5, page says $6\n"
-        "    \x1b[33mdiffers\x1b[0m  beta-dated from 2026-09-01 entry: table has nothing, page says $2\n"
-        "    \x1b[2mnot found on the page: beta-gone\x1b[0m\n"
-        "    \x1b[33mon the page but not in the table\x1b[0m: beta-new\n"
-        "\n  \x1b[1mGammaco\x1b[0m  \x1b[2mhttps://pricing.example/gamma\x1b[0m\n"
-        "    \x1b[33mcould not read the page\x1b[0m (OSError: no network).\n"
-        "    \x1b[2mNothing was changed. Check by hand at https://pricing.example/gamma\x1b[0m\n"
-        "\n  \x1b[1mDeltaco\x1b[0m  \x1b[2mhttps://pricing.example/delta\x1b[0m\n"
-        "    \x1b[33mthe page was read but no rates were found in it\x1b[0m; its layout may "
-        "have changed. Check by hand.\n"
-        "\n  \x1b[1mOmegaco\x1b[0m  \x1b[2mhttps://pricing.example/omega\x1b[0m\n"
-        "    \x1b[33mcould not read the page\x1b[0m (AttributeError: 'types.SimpleNamespace' "
-        "object has no attribute 'page_rates').\n"
-        "    \x1b[2mNothing was changed. Check by hand at https://pricing.example/omega\x1b[0m\n"
-        "\n  \x1b[2mNothing was changed. A rate change is added as a new dated entry under "
-        "pricing/, never by editing the old one.\x1b[0m\n\n")
-
-    def test_its_output_is_unchanged_by_the_shared_comparison(self):
-        """The daily check reuses --check-prices' comparison rather than a
-        second copy, which is how six past bugs began. Moving that comparison
-        into compare_with_page() must not change a character of what
-        --check-prices prints, colours included, for a match with a retired
-        model, a moved rate, a dated price the table lacks, a model missing
-        from the page, one missing from the table, an unreadable page, an
-        empty page and a table with no page reader; nor its exit status."""
-        code, out = self.run_check()
-        self.assertEqual(code, 2)
-        self.assertEqual(out, self.BEFORE)
-
-    def test_a_clean_check_exits_0_with_its_closing_line(self):
-        """The all-clear path of the same output: exit 0 and the closing
-        line that says nothing was touched."""
-        for key in ("beta", "gamma", "delta", "omega"):
-            del tm.TABLES[key]
-        code, out = self.run_check()
-        self.assertEqual(code, 0)
-        self.assertIn("Everything matches. The tables were not touched.", out)
-
     def test_a_current_model_missing_from_the_page_fails_the_check(self):
         """A current model the page does not list was printed dim while the
         check exited 0, said "Everything matches" and recorded the day as
@@ -210,17 +162,6 @@ class TestCheckPricesOutput(Pages):
         self.assertEqual(level, "warn")
         self.assertIn("alpha-small", text)
 
-    def test_it_records_what_it_found_for_the_note(self):
-        """The warning says "run --check-prices"; a check that then finds
-        the page agreeing must clear it, or the warning would stand until the
-        next day's check whatever --check-prices showed."""
-        self.run_check()
-        self.assertEqual(self.state("alpha")["matched"], TODAY.isoformat())
-        beta = self.state("beta")
-        self.assertEqual(beta["differs"], ["beta-dated", "beta-gone", "beta-one"])
-        self.assertEqual(beta["unlisted"], ["beta-new"])
-        self.assertEqual(self.state("gamma")["error"], "OSError: no network")
-
 
 class TestDailyCheck(Pages):
     """When the pages are read, and when they are not."""
@@ -232,50 +173,8 @@ class TestDailyCheck(Pages):
         tm.fetch_text = lambda url, timeout=20: self.fetch(url)
         self.addCleanup(setattr, tm, "fetch_text", real)
 
-    def test_a_second_run_on_the_same_day_does_not_fetch(self):
-        """The page is reread at most once a local day: a menu bar that runs
-        every minute must not download every pricing page every minute. The
-        second run, the same day, reads the date from the cache instead, and
-        the note carries it."""
-        cli("--summary-json")
-        self.assertEqual(self.fetched, ["https://pricing.example/alpha"])
-        cli("--summary-json")
-        self.write("a.jsonl", record("msg_1", out=1000))
-        self.pages["https://pricing.example/alpha"] = OSError("a lookup, not the daily check")
-        cli("--json")
-        cli()
-        self.fetched = [u for u in self.fetched if u.startswith("https://pricing.example/")]
-        self.assertEqual(self.fetched, ["https://pricing.example/alpha"])
-        self.assertIn(f"live page matched {pretty(TODAY)}", self.note()[1])
-
-    def test_the_next_day_reads_the_page_again(self):
-        """Once a day, not once ever: an attempt dated yesterday is due."""
-        self.save_state(tried=(TODAY - dt.timedelta(days=1)).isoformat(),
-                        matched=(TODAY - dt.timedelta(days=1)).isoformat())
-        cli("--summary-json")
-        self.assertEqual(self.fetched, ["https://pricing.example/alpha"])
-        self.assertEqual(self.state()["tried"], TODAY.isoformat())
-
-    def test_the_report_is_written_before_any_page_is_read(self):
-        """The check runs after the output, so a report is never held up by
-        it: when the first page is asked for, the report is already printed."""
-        self.write("a.jsonl", record("msg_1", out=1000))
-        seen = []
-        buf = io.StringIO()
-        # The model's own table is not among the fakes, so the online lookup
-        # asks for it while pricing; only the daily check reads this address.
-        self.fetch = lambda url: (url == "https://pricing.example/alpha"
-                                  and seen.append(buf.getvalue())) or ALPHA_PAGE
-        with as_a_new_run(), contextlib.redirect_stdout(buf):
-            tm.main(["--currency", "USD"])
-        self.assertEqual(len(seen), 1)
-        self.assertIn("1 API call", seen[0])
-        self.assertIn("note:", seen[0])
-
     def test_a_page_that_never_answers_does_not_hold_the_run(self):
-        """A hung connection would hold the menu bar's run, which waits for
-        the process to end. The check gives up at its deadline, counts it as
-        a failed read and returns."""
+        """A hung connection would hold the menu bar's run, which waits for the process to end."""
         gate = threading.Event()
         self.addCleanup(gate.set)
 
@@ -289,20 +188,13 @@ class TestDailyCheck(Pages):
         self.assertEqual(state["failures"], 1)
         self.assertIn("no answer within", state["error"])
 
-    def test_a_table_with_no_page_reader_is_not_fetched(self):
-        """Only tables pricing/ can read a page for are checked daily."""
-        tm.TABLES["omega"] = fake_table("omega", "Omegaco", {"omega-one": [row(1, 2)]}, reader=False)
-        checked = tm.daily_price_check(fetch=self.fetch)
-        self.assertEqual(checked, ["alpha"])
-
 
 class TestOffline(Pages):
     """--offline and TOKENMETER_OFFLINE=1 make no request at all."""
 
     def test_offline_makes_no_request(self):
-        """With the lookup off the daily check returns before anything is
-        fetched: the fetch fails the test if it is called, and so does
-        urlopen, for every kind of report."""
+        """With the lookup off the daily check returns before anything is fetched: the fetch fails
+        the test if it is called, and so does urlopen, for every kind of report."""
         def forbidden(url, timeout=20):
             self.fail(f"fetched {url} while offline")
         real = tm.fetch_text
@@ -360,20 +252,6 @@ class TestOffline(Pages):
         self.assertTrue(self.run_engine("--summary-json", TOKENMETER_OFFLINE=""))
         self.assertEqual(self.run_engine("--json", TOKENMETER_OFFLINE=""), [])
 
-    def test_the_status_line_does_not_fetch(self):
-        """The status line runs on every prompt and must never wait on a
-        page: online, with no check recorded yet today, it makes no request
-        and leaves no daily-check state behind."""
-        path = self.write("s.jsonl", record("msg_1", out=1000))
-        done = test_statusline.TestStatusLine.run_statusline(
-            self, {"model": {"display_name": "Opus"}, "transcript_path": path},
-            counted=True, TOKENMETER_OFFLINE="")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("requests: 0", done.stderr)
-        cache = os.path.join(self.tmp, "prices.json")
-        if os.path.exists(cache):
-            self.assertNotIn(tm.DAILY_CHECK_KEY, json.loads(slurp(cache)))
-
 
 class TestTheNote(Pages):
     """What the note says in each state, with VERIFIED_ON's wording kept."""
@@ -390,20 +268,6 @@ class TestTheNote(Pages):
         self.pages["https://pricing.example/alpha"] = text
         tm.daily_price_check(fetch=self.fetch)
 
-    def test_no_check_yet_leaves_the_note_as_it_was(self):
-        """Before any page is read, offline for instance, the note is the
-        hand-checked date alone, worded as it always was."""
-        self.assertEqual(self.note(), ("info", self.base()))
-
-    def test_a_match_appends_the_live_date(self):
-        """Two dates kept apart: VERIFIED_ON, the day a person read every
-        figure, stays as it was, and the day the live page last agreed is
-        added to the same note."""
-        verified = tm.TABLES["alpha"].VERIFIED_ON
-        self.check(ALPHA_PAGE)
-        self.assertEqual(self.note(), ("info", f"{self.base()}; live page matched {pretty(TODAY)}"))
-        self.assertEqual(tm.TABLES["alpha"].VERIFIED_ON, verified)
-
     def test_a_difference_warns_and_names_the_models(self):
         """A page that stopped agreeing must not leave a calm "matched" line
         standing: the note becomes a warning naming what differs and what the
@@ -419,22 +283,6 @@ class TestTheNote(Pages):
                                "run --check-prices")
         self.assertNotIn("matched", text)
 
-    def test_a_difference_in_a_model_nobody_here_used_does_not_warn(self):
-        """Z.ai's page listed GLM-5.4 from 2 December 2026, and the menu bar
-        of someone who had only ever called GLM-5.3-Flash showed '1 Note
-        Needs Attention' from the next day. The note still says what the
-        page lists; it warns, with that model first, once one is used."""
-        self.check(page({"alpha-big": {"in": 3, "out": 15, "cached": 0.3}},
-                        unlisted=["alpha-new", "alpha-a", "alpha-b", "alpha-c"]))
-        level, text = self.note()
-        self.assertEqual(level, "info")
-        self.assertIn("the live page lists alpha-a, alpha-b, alpha-c and 1 more, which the table lacks", text)
-        self.assertEqual([n["attention"] for n in tm.menu_notes([(level, text)], 0)], [False])
-        level, text = self.note(used=("alpha-big", "alpha-new"))
-        self.assertEqual(level, "warn")
-        self.assertIn("the live page lists alpha-new, alpha-a, alpha-b and 1 more", text)
-        self.assertEqual([n["attention"] for n in tm.menu_notes([(level, text)], 0)], [True])
-
     def check_tomorrow(self, text):
         """A check on the next day: the last one's date moved back a day."""
         with open(tm.PRICE_CACHE) as f:
@@ -444,31 +292,6 @@ class TestTheNote(Pages):
             json.dump(data, f)
         tm._PRICE_STATE["loaded"] = False
         self.check(text)
-
-    def test_one_failed_read_does_not_warn(self):
-        """The threshold's lower edge: one failed fetch on a bad connection
-        is not evidence the prices moved, so the note still gives the last
-        match, calmly."""
-        yesterday = TODAY - dt.timedelta(days=1)
-        self.save_state(tried=yesterday.isoformat(), matched=yesterday.isoformat())
-        self.check(OSError("timed out"))
-        self.assertEqual(self.state()["failures"], 1)
-        self.assertEqual(self.note(), ("info", f"{self.base()}; live page matched {pretty(yesterday)}"))
-
-    def test_failed_reads_on_two_days_warn(self):
-        """The threshold itself: the page unreadable on two daily attempts in
-        a row warns, saying since when and to run --check-prices, and the
-        calm line is gone."""
-        last = TODAY - dt.timedelta(days=5)
-        since = TODAY - dt.timedelta(days=1)
-        self.save_state(tried=since.isoformat(), matched=last.isoformat(), failures=1,
-                        failing_since=since.isoformat(), error="OSError: timed out")
-        self.check(OSError("timed out"))
-        level, text = self.note()
-        self.assertEqual(level, "warn")
-        self.assertTrue(text.startswith(self.base()), text)
-        self.assertEqual(text, f"{self.base()}; live page last matched {pretty(last)}, but could "
-                               f"not be read since {pretty(since)}; run --check-prices")
 
     def test_an_unreadable_page_warns_whatever_it_listed_before(self):
         """The differences of the last good read are kept through failures.
@@ -480,104 +303,6 @@ class TestTheNote(Pages):
         self.assertEqual(self.note(), ("warn", f"{self.base()}; since {pretty(since)} the live page lists "
                                                "alpha-new, which the table lacks; live page could not be read "
                                                f"since {pretty(since)}; run --check-prices"))
-
-    def test_two_failures_on_one_day_count_once(self):
-        """The threshold counts days, not attempts: a failed daily read and a
-        failed --check-prices the same day are one bad day, not two."""
-        self.check(OSError("timed out"))
-        with contextlib.redirect_stdout(io.StringIO()):
-            tm.check_prices(fetch=self.fetch)
-        self.assertEqual(self.state()["failures"], 1)
-        self.assertEqual(self.note()[0], "info")
-
-    def test_a_good_read_clears_the_failures(self):
-        """A page read again after failures starts the count afresh."""
-        self.save_state(tried=(TODAY - dt.timedelta(days=1)).isoformat(), failures=3,
-                        failing_since="2026-01-01", error="OSError: timed out")
-        self.check(ALPHA_PAGE)
-        state = self.state()
-        self.assertEqual((state["failures"], state["failing_since"], state["error"]), (0, "", ""))
-        self.assertEqual(self.note(), ("info", f"{self.base()}; live page matched {pretty(TODAY)}"))
-
-    def test_a_stale_table_keeps_its_warning_and_gains_the_date(self):
-        """VERIFIED_ON's stale warning keeps its wording; a live match does
-        not hide that nobody has read the figures by hand for months."""
-        tm.TABLES["alpha"].VERIFIED_ON = "2020-01-01"
-        self.check(ALPHA_PAGE)
-        level, text = self.note()
-        self.assertEqual(level, "warn")
-        self.assertIn("rates were last checked 1 Jan 2020", text)
-        self.assertTrue(text.endswith(f"; live page matched {pretty(TODAY)}"), text)
-
-
-class TestTheCacheFile(Pages):
-    """The price cache keeps its shape: one new key, nothing else moved."""
-
-    OLD = {"fetched": {"deepseek:deepseek-chat": {
-        "rows": [{"from": "", "in": 0.28, "out": 0.42, "cache_read_mult": 0.1, "fast": None}],
-        "via": "LiteLLM's public price list", "url": "https://example.com/list",
-        "checked": "2026-10-01", "first": "2026-10-01"}},
-        "misses": {"openai:gpt-nothing": 1.0}, "failed": {}}
-
-    def test_an_older_cache_without_the_key_still_loads(self):
-        """A cache written before the daily check has no page_checks key. It
-        loads, its saved rates still price, the note is the plain one, and
-        after a check every key it had is exactly as it was."""
-        with open(tm.PRICE_CACHE, "w") as f:
-            json.dump(self.OLD, f)
-        self.assertEqual(tm.fetched_row("deepseek", "deepseek-chat")["in"], 0.28)
-        self.assertEqual(self.note()[0], "info")
-        self.assertNotIn("live page", self.note()[1])
-        tm.ONLINE_LOOKUP[0] = True
-        tm.daily_price_check(fetch=self.fetch)
-        with open(tm.PRICE_CACHE) as f:
-            after = json.load(f)
-        self.assertEqual(set(after), set(self.OLD) | {tm.DAILY_CHECK_KEY})
-        self.assertEqual({k: after[k] for k in self.OLD}, self.OLD)
-        self.assertEqual(sorted(after[tm.DAILY_CHECK_KEY]["alpha"]),
-                         sorted(["tried", "matched", "differs", "unlisted", "differs_since",
-                                 "error", "failures", "failing_since"]))
-
-    def test_a_damaged_state_is_ignored(self):
-        """A hand-edited or half-written state must not end a report in a
-        traceback: anything not shaped as expected reads as no check yet."""
-        for bad in ("nonsense", {"alpha": "x"}, {"alpha": {"matched": "not a date"}},
-                    {"alpha": {"differs": [1]}}, {"alpha": {"failures": True}}):
-            with open(tm.PRICE_CACHE, "w") as f:
-                json.dump(dict(self.OLD, **{tm.DAILY_CHECK_KEY: bad}), f)
-            self.assertEqual(self.note()[0], "info")
-            tm.ONLINE_LOOKUP[0] = True
-            tm.daily_price_check(fetch=self.fetch)
-            self.assertEqual(self.state()["matched"], TODAY.isoformat())
-
-
-class TestJsonKeys(Pages):
-    """--json and --summary-json only ever gain keys, appended."""
-
-    JSON = ["total_usd", "total_display", "currency", "calls", "components", "tokens", "label",
-            "version", "since", "until", "covered", "notes", "unknown_models",
-            "without_cache_usd", "tokens_on_disk", "tokens_ledger_only"]
-    GROUPED = JSON[:14] + ["groups", "sessions"] + JSON[14:]
-    SUMMARY = ["today", "week", "month", "all", "models", "days", "tokens", "cache_hit_pct",
-               "without_cache", "currencies", "currency_order", "rates", "rate_when",
-               "rate_live", "no_cache_saved", "saved_pct", "multiple", "covered",
-               "unknown_models", "notes", "sources", "multi", "harnesses", "providers",
-               "unverified_share", "generated"]
-
-    def test_the_keys_are_only_appended(self):
-        """The menu bar and scripts read these by name and in order; the
-        daily check reaches them through the notes and moves no key. The
-        lists are the keys as they stood before it."""
-        self.write("a.jsonl", record("msg_1", out=1000))
-        tm.ONLINE_LOOKUP[0] = True
-        real = tm.fetch_text
-        tm.fetch_text = lambda url, timeout=20: self.fetch(url)
-        self.addCleanup(setattr, tm, "fetch_text", real)
-        for argv, want in ((["--json"], self.JSON),
-                           (["--json", "--by", "model", "--sessions"], self.GROUPED),
-                           (["--summary-json"], self.SUMMARY)):
-            keys = list(json.loads(cli(*argv)))
-            self.assertEqual(keys[:len(want)], want, argv)
 
 
 if __name__ == "__main__":

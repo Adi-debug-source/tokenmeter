@@ -72,8 +72,9 @@ them into rows, one per dated price.
    markdown form (append `.md` to many docs URLs) is the easiest to check.
 2. Add the rows, with a docstring saying which page, which date, which tier,
    and every rule you modelled or deliberately did not.
-3. Pin every rate in `tests/test_prices_pinned.py`, typed from the page, not
-   copied from your table. A slip in either then fails.
+3. Add a line for every rate to `tests/pinned_rates.txt`, typed from the page,
+   not copied from your table. A slip in either then fails. The head of that
+   file gives the form of a line.
 4. Write `page_rates()` if the page can be read reliably, and run
    `python3 tokenmeter.py --check-prices`. It must report every model matching.
 5. Register the file in `__init__.py`. If a host or harness records the
@@ -105,7 +106,8 @@ the day the later price began, with its figures unchanged.
 ],
 ```
 
-Then update `VERIFIED_ON`, the pinned test, `docs/prices.md` and the
+Then add its line to `tests/pinned_rates.txt`, typed from the page, and update
+`VERIFIED_ON`, `docs/prices.md` and the
 provider's row in the README's price table, as in step 6 above.
 
 A web search rate works the same way. When a provider starts charging, or

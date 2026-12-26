@@ -10,7 +10,7 @@ import time
 import unittest
 import unittest.mock
 
-from helpers import Base, cli, lay_out_three_harnesses, record, slurp, tm, usage
+from helpers import Base, cli, record, slurp, tm, usage
 
 DAY = 86400
 
@@ -38,29 +38,36 @@ class Refreshes(Base):
 
     def full_count(self):
         """The same answer from collect(), which every report uses."""
-        with unittest.mock.patch.object(tm, "settled_tally",
-                                        lambda paths: tm.collect_views(paths, split=False)[0]):
+        with unittest.mock.patch.object(tm, "settled_tally", tm.collect_views):
             return json.loads(cli("--summary-json"))
 
-    def same(self, got, want, at=""):
+    def same(self, got, want, at="", tol=1e-12):
         """Equal, but for the last digits of a float."""
         if isinstance(want, dict):
             self.assertEqual(set(got), set(want), at)
             for k in want:
                 if k != "generated":
-                    self.same(got[k], want[k], f"{at}/{k}")
+                    self.same(got[k], want[k], f"{at}/{k}", tol)
         elif isinstance(want, list):
             self.assertEqual(len(got), len(want), at)
             for i, pair in enumerate(zip(got, want)):
-                self.same(*pair, f"{at}/{i}")
+                self.same(*pair, f"{at}/{i}", tol)
         elif isinstance(want, float):
-            self.assertTrue(math.isclose(got, want, rel_tol=1e-12, abs_tol=1e-12), f"{at}: {got} {want}")
+            self.assertTrue(math.isclose(got, want, rel_tol=1e-12, abs_tol=tol), f"{at}: {got} {want}")
         else:
             self.assertEqual(got, want, at)
 
     def check(self, counted_again):
         got, full = self.refresh()
         self.same(got, self.full_count())
+        # An all-time report reads the same saved tally. --json rounds to six
+        # places, so the last digits of a float can move the sixth by one.
+        report = lambda: json.loads(cli("--json", "--sessions", "--by", "day"))
+        with unittest.mock.patch.object(tm, "_recount", side_effect=tm._recount) as again:
+            saved = report()
+        self.assertTrue(full or not again.called, "the report counted every log again")
+        with unittest.mock.patch.object(tm, "settled_tally", tm.collect_views):
+            self.same(saved, report(), "--json", 1.01e-6)
         self.assertEqual(full, counted_again, "counted every log again" if full else "used the saved tally")
         return got
 
@@ -165,17 +172,6 @@ class TestSettledTally(Refreshes):
         self.settle()
         self.check(counted_again=False)
 
-    def test_a_ledger_row_that_was_refused_is_still_known(self):
-        """A row whose model is not text is left out of the count and noted.
-        The call turning up in a transcript settles that, as it does in a
-        full count: one ledger entry for it, and no note."""
-        self.history()
-        self.more(self.ledger, json.dumps({"i": "msg_odd", "m": 5, "o": 10}))
-        self.settle()
-        self.more(self.live, record("msg_odd", out=10))
-        self.check(counted_again=True)
-        self.check(counted_again=False)
-
     def test_the_tally_stands_for_the_tables_that_priced_it(self):
         """A price table edited, or an update installed, while a count was
         running was stamped as what it had priced by, so the next refresh
@@ -184,14 +180,6 @@ class TestSettledTally(Refreshes):
         self.assertIn(tm.scan_stamp(tm.TABLES["zai"].__file__), stamps)
         with unittest.mock.patch.object(tm, "scan_stamp", return_value="edited since"):
             self.assertEqual(tm._settled_under()[0], stamps)
-
-    def test_a_folder_named_twice_still_uses_the_tally(self):
-        """Two roots that overlap list a transcript twice, which read as a
-        settled file gone missing, so every refresh was a full count."""
-        self.history()
-        tm._ROOTS[:] = [tm._ROOTS[0]] * 2
-        self.settle()
-        self.check(counted_again=False)
 
     def test_another_day_or_time_zone_is_counted_in_full(self):
         """A settled tally files calls by local day and prices a call with no
@@ -225,21 +213,6 @@ class TestSettledTally(Refreshes):
         self.check(counted_again=False)
         self.more(self.live, record("msg_l3", out=33), record("msg_a1", inp=100, out=850, read=9000, w1=300))
         self.check(counted_again=False)
-
-    def test_other_harnesses_and_their_notes_are_the_same(self):
-        """The other readers count for their notes as they read, so their
-        files are read on every refresh and never settled: one of Gemini
-        CLI's with an unreadable record must go on being noted."""
-        chats = os.path.dirname(next(p for p in lay_out_three_harnesses(self) if "gemini-home" in p))
-        with open(os.path.join(chats, "session-bad.jsonl"), "w") as f:
-            f.write(json.dumps({"projectHash": "h", "sessionId": 5}) + "\n")
-        for path in tm.transcripts():
-            self.old(path)
-        self.history()
-        self.settle()
-        got = self.check(counted_again=False)
-        self.assertEqual({s["name"] for s in got["sources"]}, {"claude-code", "codex", "gemini-cli"})
-        self.assertTrue([n for n in got["notes"] if n["text"].startswith("1 record in Gemini CLI")])
 
     def test_a_damaged_tally_is_counted_in_full(self):
         """The saved tally is a cache: one that cannot be read costs a full

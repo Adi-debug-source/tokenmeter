@@ -54,7 +54,7 @@ from pricing import TABLES
 from pricing import anthropic as _anthropic
 from pricing.names import NAMES
 
-__version__ = "1.5.1"
+__version__ = "1.6.0"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -2060,38 +2060,60 @@ class _Tally:
             if not m["last"] or ev["when"] > m["last"]:
                 m["last"] = ev["when"]
 
+    def include(self, other):
+        """Another view's calls added to this one's, as a day into its week."""
+        add_rows(self.overall, other.overall)
+        for name, rows in other.groups.items():
+            for key, row in rows.items():
+                add_rows(self.groups[name][key], row)
+        self.unknown |= other.unknown
+        self.fetched.update(other.fetched)
+        for sid, theirs in other.meta.items():
+            m = self.meta.setdefault(sid, dict(theirs))
+            for k, pick in (("first", min), ("last", max)):
+                m[k] = pick(filter(None, (m[k], theirs[k])), default=None)
+
     def result(self):
         return self.overall, self.groups, self.meta, self.unknown
 
 
-def collect(paths, since=None, ledger=True, until=None):
-    """Every figure a report needs, from one pass: (overall, groups, meta, unknown)."""
-    return collect_views(paths, since, ledger=ledger, until=until, split=False)[0].result()
+def add_calls(parts: dict, events) -> None:
+    """Priced calls, each added to its own harness's tally in parts."""
+    for ev in events:
+        if ev["source"] not in parts:
+            parts[ev["source"]] = _Tally()
+        parts[ev["source"]].add(ev)
 
 
-def collect_views(paths, since=None, ledger=True, until=None, split=True):
-    """The whole run and, with split, each harness's part of it, in one pass.
-
-    Returns (whole, {source: part}), each a _Tally. The dashboard's page for
-    one harness is built from its part, so no figure is recomputed anywhere
-    else and the logs are read once however many harnesses there are.
-    """
-    whole, parts = _Tally(), {}
-    for ev in iter_events(paths, since, ledger=ledger, until=until):
-        whole.add(ev)
-        if split:
-            if ev["source"] not in parts:
-                parts[ev["source"]] = _Tally()
-            parts[ev["source"]].add(ev)
+def with_whole(parts: dict) -> tuple:
+    """(the whole run, parts): the harnesses' tallies added up, so a call is
+    counted once however many views it is in."""
+    whole = _Tally()
+    for part in parts.values():
+        whole.include(part)
     FETCHED_USED.clear()
     FETCHED_USED.update(whole.fetched)
     return whole, parts
 
 
+def collect(paths, since=None, ledger=True, until=None):
+    """Every figure a report needs, from one pass: (overall, groups, meta, unknown)."""
+    return collect_views(paths, since, ledger=ledger, until=until)[0].result()
+
+
+def collect_views(paths, since=None, ledger=True, until=None) -> tuple:
+    """(the whole run, {source: that harness's part}), each a _Tally, in one
+    pass. The dashboard's page for one harness is built from its part, so no
+    figure is recomputed anywhere else."""
+    parts: dict = {}
+    add_calls(parts, iter_events(paths, since, ledger=ledger, until=until))
+    return with_whole(parts)
+
+
 # ---------------------------------------------------------------- settled totals
 #
-# The menu bar asks for the whole history every 90 seconds, and between two
-# refreshes only the transcripts in use have changed. Merging, pricing and
+# The menu bar asks for the whole history every 90 seconds, as an all-time
+# report does when it is run, and between two of them only the transcripts in use have changed. Merging, pricing and
 # adding up every call again was nearly all of a refresh. So a full count
 # (_recount()) also saves the tally of every call that is settled, beside
 # the scan cache, and the next refresh (_from_settled()) starts from it and
@@ -2169,21 +2191,24 @@ def _ledger_since(mark: list, known: dict) -> bool:
     return True
 
 
-def settled_tally(paths) -> _Tally:
-    """The whole history's tally for summary(): collect()'s figures, but for
-    the last digits of a float, which depend on the order of adding up."""
-    whole = _from_settled(paths)
-    if whole is None:
+def whole_history(ledger: bool) -> bool:
+    """Whether this run counts every call at its own day's price, which is
+    what a settled tally holds."""
+    return ledger and not (filtered() or _IMPORTS or CURRENT_RATES)
+
+
+def settled_tally(paths) -> tuple:
+    """The whole history's tallies: collect_views()'s figures, but for the last digits of a float, which depend on the order of adding up."""
+    parts = _from_settled(paths)
+    if parts is None:
         looked_up = list(LOOKUPS)
-        whole = _recount(paths)
+        parts = _recount(paths)
         LOOKUPS[:] = LOOKUPS or looked_up
-    FETCHED_USED.clear()
-    FETCHED_USED.update(whole.fetched)
-    return whole
+    return with_whole(parts)
 
 
 def _from_settled(paths):
-    """The tally from the saved settled one and the open files, or None when
+    """Each harness's tally from the saved settled one and the open files, or None when
     the saved one cannot be used."""
     db = _scan_db()
     if db is None:
@@ -2218,23 +2243,27 @@ def _from_settled(paths):
     for k in ("rows", "restored"):
         LEDGER_STATE[k] += state[k]
     maker_names(best.values())
-    whole = _Tally()
-    whole.overall = state["overall"]
-    for name, rows in state["groups"].items():
-        whole.groups[name].update((tuple(k) if isinstance(k, list) else k, v) for k, v in rows)
-    whole.unknown = set(state["unknown"])
-    whole.fetched = {(provider, model): via for provider, model, via in state["fetched"]}
+    parts = {}
+    when = lambda s: s and dt.datetime.fromisoformat(s)
+    for source, saved in state["parts"].items():
+        part = parts[source] = _Tally()
+        part.overall = saved["overall"]
+        for name, rows in saved["groups"].items():
+            part.groups[name].update((tuple(k) if isinstance(k, list) else k, v) for k, v in rows)
+        part.meta = {sid: {"project": project, "cwd": cwd, "first": when(first), "last": when(last)}
+                     for sid, project, cwd, first, last in saved["meta"]}
+        part.unknown = set(saved["unknown"])
+        part.fetched = {(provider, model): via for provider, model, via in saved["fetched"]}
     looked_up = resolve_prices([(ev["provider"], ev["model"]) for ev in best.values()]
-                               + list(whole.groups["provider_model"]))
+                               + [pair for part in parts.values() for pair in part.groups["provider_model"]])
     if any(one["found"] for one in looked_up):
         return None  # a new price can apply to a settled call
-    for ev in priced(best):
-        whole.add(ev)
-    return whole
+    add_calls(parts, priced(best))
+    return parts
 
 
-def _recount(paths) -> _Tally:
-    """The tally from every log and the whole ledger, the settled calls added
+def _recount(paths) -> dict:
+    """Each harness's tally from every log and the whole ledger, the settled calls added
     up first and saved for the next refresh."""
     mark = _ledger_mark()
     stamps = {p: scan_stamp(p) for p in paths}
@@ -2295,21 +2324,23 @@ def _recount(paths) -> _Tally:
     for part in (settled, rest):
         maker_names(part.values())
     resolve_prices([(ev["provider"], ev["model"]) for part in (settled, rest) for ev in part.values()])
-    whole = _Tally()
-    for ev in priced(settled):
-        whole.add(ev)
+    parts: dict = {}
+    add_calls(parts, priced(settled))
     if mark and not owed:
         left_out_now = {claude_code.NAME: sum(left[p] for p in closed), LEDGER_NAME: refused}
         _save_settled({
             "under": _settled_under(), "files": {p: stamps[p] for p in closed}, "ledger": mark,
             "known": rows, "rows": state["rows"], "restored": state["restored"],
             "left_out": {k: n for k, n in left_out_now.items() if n},
-            "overall": whole.overall, "groups": {name: list(g.items()) for name, g in whole.groups.items()},
-            "unknown": sorted(whole.unknown), "fetched": [[*pair, via] for pair, via in whole.fetched.items()],
+            "parts": {source: {
+                "overall": part.overall, "groups": {name: list(g.items()) for name, g in part.groups.items()},
+                "meta": [[sid, m["project"], m["cwd"], *(m[k] and m[k].isoformat() for k in ("first", "last"))]
+                         for sid, m in part.meta.items()],
+                "unknown": sorted(part.unknown), "fetched": [[*pair, via] for pair, via in part.fetched.items()],
+            } for source, part in parts.items()},
         }, ids)
-    for ev in priced(rest):
-        whole.add(ev)
-    return whole
+    add_calls(parts, priced(rest))
+    return parts
 
 
 def _save_settled(state: dict, ids: set) -> None:
@@ -3702,8 +3733,8 @@ def summary(ledger: bool = True, plan: float = 0.0) -> dict:
     first run, the notes start with where it looked (first_run_note()).
     """
     paths = transcripts()
-    if ledger and not (_ONLY or _IMPORTS or CURRENT_RATES):
-        overall, groups, _meta, unknown = settled_tally(paths).result()
+    if whole_history(ledger):
+        overall, groups, _meta, unknown = settled_tally(paths)[0].result()
     else:
         overall, groups, _meta, unknown = collect(paths, ledger=ledger)
     # Asked once: it was asked three times, a fetch each when the network was down.
@@ -4815,10 +4846,10 @@ def main(argv=None) -> None:
         return
 
     since, until = report_window(args)
-    # The dashboard gives each harness a page of its own when there are
-    # several, so it has the run split by harness in the same single pass.
-    whole, parts = collect_views(paths, since, ledger=not args.no_ledger, until=until,
-                                 split=bool(args.html))
+    if not (since or until) and whole_history(not args.no_ledger):
+        whole, parts = settled_tally(paths)
+    else:
+        whole, parts = collect_views(paths, since, ledger=not args.no_ledger, until=until)
     overall, groups, meta, unknown = whole.result()
     if not overall["calls"]:
         windowed = bool(args.since or args.until or args.period)
