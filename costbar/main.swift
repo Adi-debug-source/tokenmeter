@@ -8,7 +8,10 @@
 import AppKit
 import Foundation
 
-let engine = ("~/.claude/tools/tokenmeter/tokenmeter.py" as NSString).expandingTildeInPath
+// TOKENMETER_ENGINE names another, to try an app and an engine that are not
+// installed yet.
+let engine = ProcessInfo.processInfo.environment["TOKENMETER_ENGINE"]
+    ?? ("~/.claude/tools/tokenmeter/tokenmeter.py" as NSString).expandingTildeInPath
 // Each refresh runs the engine, about half a second on a large history and 9
 // when it counts everything (measured 19 December 2026); Refresh Now gives a
 // fresh figure at once.
@@ -73,6 +76,7 @@ struct Snapshot {
     // What the engine says must be shown beside the figures: when each price
     // table was checked, and any warning about how far to trust a number.
     var notes: [(level: String, text: String, attention: Bool)] = []
+    var subscriptions: [Subscription] = []
     var failed: String?
 }
 
@@ -139,7 +143,7 @@ func cachingDearer(_ withoutCache: Double, _ withCache: Double) -> Bool {
     withCache - withoutCache > 1e-9 * max(withCache, withoutCache)
 }
 
-func loadSnapshot(plan: String) -> Snapshot {
+func loadSnapshot(plan: String, limits: Bool) -> Snapshot {
     var snap = Snapshot()
 
     guard FileManager.default.fileExists(atPath: engine) else {
@@ -150,6 +154,7 @@ func loadSnapshot(plan: String) -> Snapshot {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
     task.arguments = [engine, "--summary-json"] + (plan.isEmpty ? [] : ["--plan", plan])
+        + (limits ? ["--limits"] : [])
     let pipe = Pipe()
     task.standardOutput = pipe
     // Not a Pipe, which nobody reads: one left unread holds the engine up for
@@ -173,7 +178,7 @@ func loadSnapshot(plan: String) -> Snapshot {
     guard let root = (try? JSONSerialization.jsonObject(with: out)) as? [String: Any] else {
         // An engine that refuses the price, an older one among them, must not
         // cost the menu its figures.
-        if !plan.isEmpty { return loadSnapshot(plan: "") }
+        if !plan.isEmpty { return loadSnapshot(plan: "", limits: limits) }
         snap.failed = "no readable output"
         return snap
     }
@@ -245,6 +250,7 @@ func loadSnapshot(plan: String) -> Snapshot {
                     ($0["attention"] as? Bool) ?? (level == "warn"))
         }
     }
+    snap.subscriptions = (root["subscriptions"] as? [[String: Any]] ?? []).compactMap(Subscription.init)
     return snap
 }
 
@@ -560,6 +566,7 @@ final class PreferencesWindow: NSWindowController {
     private var currencyPopUp: NSPopUpButton!
     private var ratesNote: NSTextField!
     private var tokensSwitch: NSSwitch!
+    private var beadsSwitch: NSSwitch!
     private var planField: NSTextField!
     private var planCode: NSTextField!
 
@@ -632,6 +639,21 @@ final class PreferencesWindow: NSWindowController {
         stack.addArrangedSubview(caption("Total tokens beside the cost, in the menu bar and on every period row: "
                                          + "uncached input, cache writes, cache reads and output."))
 
+        stack.setCustomSpacing(16, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(divider())
+        stack.setCustomSpacing(16, after: stack.arrangedSubviews.last!)
+
+        beadsSwitch = NSSwitch()
+        beadsSwitch.target = self
+        beadsSwitch.action = #selector(switchBeads)
+        beadsSwitch.setAccessibilityLabel("Show Plans at the Screen\u{2019}s Edge")
+        let beadsRow = labelled("Show Plans at the Screen\u{2019}s Edge", beadsSwitch)
+        beadsRow.arrangedSubviews.first?.setAccessibilityElement(false)
+        stack.addArrangedSubview(beadsRow)
+        stack.addArrangedSubview(caption("A logo for each plan, with its limits and what its week would have cost. "
+                                         + "Drag them to any edge. While this is on, Claude Code is asked for your "
+                                         + "limits every five minutes, which uses none of them."))
+
         guard let window = window, let content = window.contentView else { return }
         content.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -665,6 +687,7 @@ final class PreferencesWindow: NSWindowController {
             ratesNote.stringValue = snap.rateLive ? "Live rates, \(snap.rateWhen)" : "Rates: \(snap.rateWhen)"
         }
         tokensSwitch.state = controller.showTokens ? .on : .off
+        beadsSwitch.state = controller.showBeads ? .on : .off
         showPlan()
     }
 
@@ -740,6 +763,8 @@ final class PreferencesWindow: NSWindowController {
         controller.showTokens = tokensSwitch.state == .on
         controller.render()
     }
+
+    @objc private func switchBeads() { controller.chooseBeads(beadsSwitch.state == .on) }
 }
 
 // The app has no menu bar of its own to carry Close, so the window answers
@@ -769,9 +794,13 @@ final class Controller: NSObject, NSApplicationDelegate {
     var snap = Snapshot()
     var busy = false
     var preferences: PreferencesWindow?
+    lazy var beads = BeadsView()
     // --open-menu opens the menu by itself once the figures are in, so a
     // script can take its picture (docs/screenshots/menu_shot.swift).
     var menuToOpen = CommandLine.arguments.contains("--open-menu")
+    // --open-bead 0 does the same for a card (docs/screenshots/beads_shot.swift).
+    var beadToOpen = CommandLine.arguments.firstIndex(of: "--open-bead")
+        .flatMap { Int(CommandLine.arguments.dropFirst($0 + 1).first ?? "") }
 
     var mode: String {
         get { UserDefaults.standard.string(forKey: "mode") ?? "today" }
@@ -794,6 +823,13 @@ final class Controller: NSObject, NSApplicationDelegate {
         set { UserDefaults.standard.set(newValue, forKey: "showTokens") }
     }
 
+    /// The beads at the edge of the screen. Off unless switched on, so an
+    /// update puts nothing on anyone's screen.
+    var showBeads: Bool {
+        get { UserDefaults.standard.bool(forKey: "showBeads") }
+        set { UserDefaults.standard.set(newValue, forKey: "showBeads") }
+    }
+
     func applicationDidFinishLaunching(_ note: Notification) {
         item.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         item.button?.title = "  ···"
@@ -807,15 +843,15 @@ final class Controller: NSObject, NSApplicationDelegate {
     func refresh() {
         if busy { return }
         busy = true
-        let plan = planPrice
+        let plan = planPrice, limits = showBeads
         DispatchQueue.global(qos: .utility).async {
-            let s = loadSnapshot(plan: plan)
+            let s = loadSnapshot(plan: plan, limits: limits)
             DispatchQueue.main.async {
                 self.snap = s
                 self.busy = false
                 self.render()
-                // Typed while this one was running: asked again at once.
-                if plan != planPrice { self.refresh() }
+                // Changed while this one was running: asked again at once.
+                if plan != planPrice || limits != self.showBeads { self.refresh() }
             }
         }
     }
@@ -856,6 +892,12 @@ final class Controller: NSObject, NSApplicationDelegate {
         showTitle()
         buildMenu()
         preferences?.refresh(snap)
+        // After a failed read the last figures stay, as they are dated.
+        if !showBeads { beads.show([]) } else if snap.failed == nil { beads.show(snap.subscriptions) }
+        if let bead = beadToOpen, !snap.subscriptions.isEmpty {
+            beadToOpen = nil
+            beads.open(bead)
+        }
         if menuToOpen {
             menuToOpen = false
             // A moment for the status item to draw its figure first, so the
@@ -1095,6 +1137,13 @@ final class Controller: NSObject, NSApplicationDelegate {
         snap.plan = nil
         render()
         refresh()
+    }
+
+    // From the Preferences window.
+    func chooseBeads(_ on: Bool) {
+        showBeads = on
+        render()
+        if on { refresh() }
     }
 
     @objc func openPreferences() {

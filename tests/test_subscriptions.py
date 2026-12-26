@@ -1,0 +1,371 @@
+"""Subscriptions: each plan's limits as its own tool reports them, beside what
+its week would have cost at API rates (limits.py, and subscriptions() in
+tokenmeter.py)."""
+
+import datetime as dt
+import json
+import os
+import shutil
+import stat
+import time
+import unittest
+import unittest.mock
+
+from helpers import FIXTURES, Base, cli, cost_of, record, slurp, tm
+
+import limits
+
+WEEK = 7 * 86400
+
+
+def iso(t):
+    return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def answer(now, week=61, own=54, ends=2 * 86400, session=38, **more):
+    """What Claude Code answers, cut down to what is read."""
+    return dict({"limits": [
+        {"kind": "session", "percent": session, "resets_at": iso(now + 8040), "scope": None},
+        {"kind": "weekly_all", "percent": week, "resets_at": iso(now + ends), "scope": None}],
+        "seven_day_breakdown": {"rows": [{"key": "claude_code", "percent_of_limit": own},
+                                         {"key": "chat", "percent_of_limit": week - own}]}}, **more)
+
+
+class Subscriptions(Base):
+    def setUp(self):
+        super().setUp()
+        # On a ten-minute mark, so a reset and the calls round it are exact.
+        self.now = time.time() // 600 * 600
+        clock = unittest.mock.patch.object(tm.time, "time", lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.config = os.environ["CLAUDE_CONFIG_DIR"]
+
+    def signed_in(self, rates, who="one", config=None, plan="claude_max"):
+        config = config or self.config
+        os.makedirs(config, exist_ok=True)
+        with open(os.path.join(config, ".claude.json"), "w") as f:
+            json.dump({"oauthAccount": {"accountUuid": who, "emailAddress": "sam@example.com",
+                                        "organizationType": plan},
+                       "cachedUsageUtilization": {"accountUuid": who, "fetchedAtMs": self.now * 1000,
+                                                  "utilization": rates}}, f)
+
+    def call(self, mid, ago, out=1000, **kw):
+        return record(mid, ts=iso(self.now - ago), out=out, **kw)
+
+    def found(self):
+        return json.loads(cli("--summary-json"))["subscriptions"]
+
+    def cost(self, out=1000):
+        return cost_of(tm.price_record("claude-opus-5", {"output_tokens": out}, "standard",
+                                       dt.datetime.fromtimestamp(self.now, dt.timezone.utc)))
+
+
+class TestTheWeek(Subscriptions):
+    def test_it_starts_at_the_reset_and_not_at_midnight(self):
+        """A plan resets at a time of day, and a week counted in whole days
+        takes in hours the percentage beside it does not."""
+        start = 5 * 86400
+        self.write("a.jsonl", self.call("m1", start + 600, out=9000), self.call("m2", start), self.call("m3", 60))
+        self.signed_in(answer(self.now))
+        one, = self.found()
+        self.assertAlmostEqual(one["week"]["total"], 2 * self.cost())
+        self.assertEqual((one["name"], one["plan"]), ("Claude", "Max"))
+        self.assertEqual([(x["name"], x["percent"], x["when"][-4:]) for x in one["limits"]][0], ("5h", 38, "left"))
+        self.assertEqual(one["limits"][0]["when"], "2h 14m left")
+
+    def test_one_percent_is_of_claude_codes_own_part(self):
+        """Chats use the weekly limit and leave no log, so dividing by the
+        whole percentage would make a plan look dearer to use up."""
+        self.write("a.jsonl", self.call("m1", 60))
+        self.signed_in(answer(self.now, week=61, own=50))
+        self.assertAlmostEqual(self.found()[0]["week"]["per_percent"], self.cost() / 50)
+        self.signed_in(answer(self.now, week=61, own=2))
+        self.assertIsNone(self.found()[0]["week"]["per_percent"])
+
+    def test_one_percent_counts_only_what_the_percentage_had_seen(self):
+        """A percentage read twelve hours ago was set against spend made
+        since, which showed $50 where $5 was right."""
+        self.write("a.jsonl", self.call("m1", 13 * 3600), self.call("m2", 60, out=9000))
+        self.now -= 12 * 3600
+        self.signed_in(answer(self.now, own=5))
+        self.now += 12 * 3600
+        week = self.found()[0]["week"]
+        self.assertAlmostEqual(week["total"], self.cost(10000))
+        self.assertAlmostEqual(week["per_percent"], self.cost() / 5)
+
+    def test_a_price_that_is_not_known_is_said_to_be(self):
+        """A guessed price stood on the card as a real one, and a host with no
+        price at all was left out as if it had not been used."""
+        self.write("a.jsonl", self.call("m1", 60), self.call("m2", 60, model="claude-nova-9"))
+        path = os.path.join(self.tmp, "calls.jsonl")
+        with open(path, "w") as f:
+            f.write(json.dumps({"id": "e1", "timestamp": iso(self.now - 60), "provider": "nobody",
+                                "model": "mystery-1", "input": 1000, "output": 500}) + "\n")
+        plan, host = json.loads(cli("--summary-json", "--import", path))["subscriptions"]
+        self.assertEqual({m["name"]: m["price"] for m in plan["week"]["models"]},
+                         {"claude-opus-5": "table", "claude-nova-9": "estimated"})
+        self.assertEqual(plan["week"]["notes"], ["Includes estimated prices"])
+        self.assertEqual((host["week"]["priced"], host["week"]["models"][0]["price"]), (False, "none"))
+        shown = cli("--subscriptions")
+        self.assertIn("Includes estimated prices", shown)
+
+    def test_a_limit_with_no_reset_time_goes_out_of_date(self):
+        """A 90-day-old log still showed 96% of the five hours as used."""
+        self.write("a.jsonl", self.call("m1", 60))
+        rates = answer(self.now)
+        for row in rates["limits"]:
+            row["resets_at"] = None
+        self.signed_in(rates)
+        self.assertEqual([x["name"] for x in self.found()[0]["limits"]], ["5h", "Week"])
+        self.now += 6 * 3600
+        self.assertEqual([x["name"] for x in self.found()[0]["limits"]], ["Week"])
+
+    def test_an_early_reset_ends_the_week_before_it(self):
+        """A reset used early starts a new window inside the old one, and a
+        call counted in both would be shown twice."""
+        self.write("a.jsonl", self.call("m1", 5 * 86400 - 600), self.call("m2", 60))
+        self.signed_in(answer(self.now, week=90))
+        self.found()
+        self.signed_in(answer(self.now, week=1, ends=WEEK - 3600))
+        one, = self.found()
+        self.assertAlmostEqual(one["week"]["total"], self.cost())
+        past, = one["weeks"]
+        self.assertEqual((past["percent"], past["end"]), (90, one["week"]["start"]))
+        self.assertAlmostEqual(past["total"], self.cost())
+
+    def test_a_limit_that_has_reset_is_not_shown(self):
+        """Limits last read before a reset say nothing about the window after
+        it: neither the old figure nor 0 is known to be true."""
+        self.write("a.jsonl", self.call("m1", 60))
+        self.signed_in(answer(self.now))
+        self.found()
+        self.now += 3 * 86400
+        one, = self.found()
+        self.assertEqual(one["limits"], [])
+        self.assertIsNone(one["week"]["end"])
+
+    def test_the_saved_count_gives_the_same_weeks(self):
+        """The menu bar starts from the settled tally, which must hold the
+        spend by ten minutes as well as by day."""
+        path = self.write("a.jsonl", self.call("m1", 4 * 86400), self.call("m2", 3 * 86400, out=70))
+        os.utime(path, (self.now - 3 * 86400,) * 2)
+        self.signed_in(answer(self.now))
+        for _ in range(3):
+            first = self.found()
+        with unittest.mock.patch.object(tm, "_recount", side_effect=AssertionError("counted again")):
+            self.assertEqual(self.found(), first)
+        self.assertAlmostEqual(first[0]["week"]["total"], self.cost(1070))
+
+    def test_the_cards_models_add_up_to_its_week(self):
+        """A card has room for four models, and the ones left out were money
+        missing from the total above them."""
+        names = ["claude-opus-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001", "claude-opus-4-8", "claude-sonnet-5"]
+        self.write("a.jsonl", *(self.call(f"m{i}", 60, model=m) for i, m in enumerate(names)))
+        week = self.found()[0]["week"]
+        self.assertEqual(len(week["top"]), 4)
+        self.assertAlmostEqual(sum(m["total"] for m in week["top"]), week["total"])
+        self.assertEqual([tm.short_model(m) for m in names[:3]], ["Opus 5", "Sonnet 5.5", "Haiku 4.5"])
+
+
+class TestAccounts(Subscriptions):
+    def second(self):
+        """A home folder with ~/.claude and ~/.claude-work, both signed in."""
+        home = os.path.join(self.tmp, "home")
+        for name, who in ((".claude", "one"), (".claude-work", "two")):
+            os.makedirs(os.path.join(home, name, "projects", "-p"))
+            self.signed_in(answer(self.now), who=who, config=os.path.join(home, name))
+        os.replace(os.path.join(home, ".claude", ".claude.json"), os.path.join(home, ".claude.json"))
+        env = unittest.mock.patch.dict(os.environ, {"HOME": home})
+        env.start()
+        self.addCleanup(env.stop)
+        del os.environ["CLAUDE_CONFIG_DIR"], os.environ[tm.PROJECTS_ENV]
+        tm._ROOTS[:] = tm.claude_code.default_roots()
+        return home
+
+    def test_each_folder_is_an_account_with_its_own_spend(self):
+        """Two accounts on one Mac were one history, so neither week could be
+        set against its own limit. A call keeps its account in the ledger,
+        since its transcript goes after 30 days."""
+        home = self.second()
+        for name, mid, out in ((".claude", "m1", 1000), (".claude-work", "m2", 50)):
+            with open(os.path.join(home, name, "projects", "-p", "a.jsonl"), "w") as f:
+                f.write(self.call(mid, 60, out=out) + "\n")
+        want = [("claude-code", self.cost()), ("claude-code:~/.claude-work", self.cost(50))]
+        for gone in (False, True):
+            if gone:
+                os.remove(os.path.join(home, ".claude-work", "projects", "-p", "a.jsonl"))
+            got = [(s["id"], s["week"]["total"]) for s in self.found()]
+            self.assertEqual([k for k, _ in got], [k for k, _ in want])
+            for (_, a), (_, b) in zip(got, want):
+                self.assertAlmostEqual(a, b)
+        rows = [json.loads(line) for line in slurp(self.ledger).splitlines()]
+        self.assertEqual([r.get("h") for r in sorted(rows, key=lambda r: r["i"])], [None, "~/.claude-work"])
+
+    def test_a_copy_signed_in_to_the_same_account_is_not_a_second_one(self):
+        """A backup of ~/.claude showed the same plan twice."""
+        home = self.second()
+        self.signed_in(answer(self.now), who="one", config=os.path.join(home, ".claude-work"))
+        self.assertEqual([s["id"] for s in self.found()], ["claude-code"])
+
+    def test_a_copy_of_the_folder_takes_nothing_from_the_plan(self):
+        """A backup of ~/.claude ends sooner than the session carried on since,
+        so it was given the calls both hold: $50 of a $75 week."""
+        home = self.second()
+        work = os.path.join(home, ".claude-work")
+        for name, calls in ((".claude", [("m1", 120), ("m2", 60)]), (".claude-work", [("m1", 120)])):
+            with open(os.path.join(home, name, "projects", "-p", "a.jsonl"), "w") as f:
+                f.write("".join(self.call(mid, ago) + "\n" for mid, ago in calls))
+        self.assertAlmostEqual(self.found()[0]["week"]["total"], 2 * self.cost())
+        # An account with nothing used this week still has its limits.
+        self.assertEqual([one["id"] for one in self.found()], ["claude-code", "claude-code:~/.claude-work"])
+        os.remove(os.path.join(work, ".claude.json"))
+        self.assertEqual(tm.claude_code.homes(), [])
+
+    def test_a_shell_set_to_one_account_shows_that_one(self):
+        """CLAUDE_CONFIG_DIR naming the second account filed its calls as the
+        first one's, and its saved weeks were dropped with the first's."""
+        home = self.second()
+        for name, mid, out in ((".claude", "m1", 1000), (".claude-work", "m2", 50)):
+            with open(os.path.join(home, name, "projects", "-p", "a.jsonl"), "w") as f:
+                f.write(self.call(mid, 60, out=out) + "\n")
+        both = self.found()
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(home, ".claude-work")}):
+            tm._ROOTS[:] = tm.claude_code.default_roots()
+            self.assertEqual(self.found(), both[1:])
+        self.assertEqual(set(json.loads(slurp(tm.LIMITS_CACHE))), {one["id"] for one in both})
+
+    def test_an_account_that_was_not_read_is_not_shown_as_free(self):
+        """With the folders to read named, an account outside them stood there
+        with its limits and $0.00."""
+        home = self.second()
+        tm._ROOTS[:] = [os.path.join(home, ".claude", "projects")]
+        self.assertEqual([one["id"] for one in self.found()], ["claude-code"])
+
+    def test_one_damaged_entry_costs_no_other_its_weeks(self):
+        """The weeks are written down nowhere else, and one bad entry, or a
+        file cut short, had them all written over."""
+        self.write("a.jsonl", self.call("m1", 60))
+        self.signed_in(answer(self.now, week=90))
+        self.found()
+        kept = json.loads(slurp(tm.LIMITS_CACHE))
+        with open(tm.LIMITS_CACHE, "w") as f:
+            json.dump({"x": 5, "y": {"weeks": 3}, "claude-code": dict(
+                kept["claude-code"], reading={"limits": 3}, weeks=[None] + kept["claude-code"]["weeks"])}, f)
+        self.signed_in(answer(self.now, week=1, ends=WEEK - 3600))
+        self.assertEqual([w["percent"] for w in self.found()[0]["weeks"]], [90])
+        with open(tm.LIMITS_CACHE, "w") as f:
+            f.write('{"claude-code": {"rea')
+        self.found()
+        self.assertEqual(slurp(tm.LIMITS_CACHE + ".damaged"), '{"claude-code": {"rea')
+
+    def test_two_accounts_in_one_folder_are_said_to_be_mixed(self):
+        """An app that swaps the login leaves both accounts' calls in one
+        folder, where nothing says whose is whose. The limits shown are only
+        ever those of the one signed in."""
+        self.write("a.jsonl", self.call("m1", 60))
+        self.signed_in(answer(self.now, week=90))
+        self.assertFalse(self.found()[0]["shared"])
+        self.signed_in(answer(self.now, week=30, own=30), who="two")
+        one, = self.found()
+        self.assertTrue(one["shared"])
+        self.assertIsNone(one["week"]["per_percent"])
+        self.assertEqual([x["percent"] for x in one["limits"]], [38, 30])
+
+    def test_what_is_kept_names_nobody(self):
+        """The saved limits are the owner's alone, and hold no address or
+        account id."""
+        self.write("a.jsonl", self.call("m1", 60))
+        self.signed_in(answer(self.now), who="0f8c-account")
+        self.found()
+        kept = slurp(tm.LIMITS_CACHE)
+        self.assertIn('"weeks"', kept)
+        self.assertNotIn("sam@example.com", kept)
+        self.assertNotIn("0f8c-account", kept)
+        self.assertEqual(stat.S_IMODE(os.stat(tm.LIMITS_CACHE).st_mode), 0o600)
+
+    def test_a_host_is_listed_for_what_it_served(self):
+        """OpenRouter's Kimi is priced as Moonshot's, but it is OpenRouter
+        that was paid. It has no limits, so its week is the last 7 days."""
+        path = os.path.join(self.tmp, "calls.jsonl")
+        with open(path, "w") as f:
+            f.write(json.dumps({"id": "e1", "timestamp": iso(self.now - 60), "provider": "openrouter",
+                                "model": "moonshotai/kimi-k3", "input": 1000, "output": 500}) + "\n")
+        one, = json.loads(cli("--summary-json", "--import", path))["subscriptions"]
+        self.assertEqual((one["name"], one["limits"], one["week"]["end"]), ("OpenRouter", [], None))
+        self.assertGreater(one["week"]["total"], 0)
+
+
+class TestAsking(Subscriptions):
+    def asked(self, *flags, online=True):
+        self.signed_in(answer(self.now))
+        tm.ONLINE_LOOKUP[0] = online
+        with unittest.mock.patch.object(tm, "daily_price_check"), \
+                unittest.mock.patch.object(tm, "resolve_prices", return_value=[]), \
+                unittest.mock.patch.object(limits, "claude_asked", return_value=None) as ask:
+            cli("--summary-json", *flags)
+        return ask.call_count
+
+    def test_claude_code_is_started_only_when_wanted_and_never_offline(self):
+        """Asking goes to Anthropic, so it is for the beads and
+        --subscriptions alone, not for a run told to stay offline, and not
+        for each refresh."""
+        self.write("a.jsonl", self.call("m1", 60))
+        self.assertEqual(self.asked(), 0)
+        self.assertEqual(self.asked("--limits", "--offline"), 0)
+        self.assertEqual(self.asked("--limits", online=False), 0)
+        self.assertEqual(self.asked("--limits"), 1)
+        self.assertEqual(self.asked("--limits"), 0)
+        self.now += tm.LIMITS_TTL
+        self.assertEqual(self.asked("--limits"), 1)
+
+    def test_an_answer_of_another_shape_ends_nothing(self):
+        """The request is undocumented, so any part of the answer can change."""
+        self.write("a.jsonl", self.call("m1", 60))
+        for rates in (None, [], {"limits": 5}, {"limits": [None, {"kind": []}, {"kind": "session", "percent": "9"}]},
+                      answer(self.now, seven_day_breakdown={"rows": 3}),
+                      answer(self.now, limits=[{"kind": "weekly_all", "percent": 5, "resets_at": "9999-12-31T23:59:59Z"}]),
+                      answer(self.now, limits=[
+                          {"kind": "weekly_scoped", "percent": 1, "scope": {"model": "x"}}])):
+            self.signed_in(rates)
+            self.assertAlmostEqual(self.found()[0]["week"]["total"], self.cost(), msg=str(rates))
+
+    def test_a_reset_time_that_is_no_date_costs_only_itself(self):
+        """One in milliseconds, as another tool writes them, ended the whole
+        run, and every figure in the menu bar with it."""
+        path = os.path.join(self.tmp, "rollout.jsonl")
+        with open(path, "w") as f:
+            f.write(json.dumps({"timestamp": iso(self.now), "payload": {"rate_limits": {"primary": {
+                "used_percent": 5, "window_minutes": 10080, "resets_at": self.now * 1000}}}}) + "\n")
+        limit, = limits.codex_logged([self.tmp])["limits"]
+        self.assertEqual((limit["percent"], limit["resets_at"]), (5, None))
+
+    def test_a_claude_code_that_is_gone_or_hangs(self):
+        """A link left behind by a removed version hid every plan's limits,
+        and each copy that hung held the menu bar up for 20 seconds."""
+        gone = os.path.join(self.tmp, "claude")
+        os.symlink(os.path.join(self.tmp, "removed"), gone)
+        with unittest.mock.patch.object(limits, "CLAUDE_PLACES", (gone,)), \
+                unittest.mock.patch.object(limits.shutil, "which", return_value=None):
+            self.assertEqual(limits.claude_programs(), [])
+        hang = limits.subprocess.TimeoutExpired("claude", limits.ASK_SECONDS)
+        with unittest.mock.patch.object(limits, "claude_programs", return_value=["a", "b"]), \
+                unittest.mock.patch.object(limits.subprocess, "run", side_effect=hang) as run:
+            self.assertIsNone(limits.claude_asked())
+        self.assertEqual(run.call_count, 1)
+
+    def test_codex_limits_come_from_its_newest_session(self):
+        """Read from the token_count lines Codex writes them on. The three
+        files last written to are read, and a fresh checkout has them all
+        written at once, so which three was chance on GitHub."""
+        for i, name in enumerate(["remote_compaction"] * 3 + ["gen3_turn_context"]):
+            path = os.path.join(self.tmp, f"{i}.jsonl")
+            shutil.copy(os.path.join(FIXTURES, "codex", name + ".jsonl"), path)
+            os.utime(path, (self.now + i,) * 2)
+        got = limits.codex_logged([self.tmp])
+        self.assertEqual(got["plan"], "Plus")
+        self.assertEqual([(x["name"], x["percent"]) for x in got["limits"]], [("5h", 6.2), ("Week", 1.4)])
+
+
+if __name__ == "__main__":
+    unittest.main()

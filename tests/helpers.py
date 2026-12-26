@@ -97,6 +97,7 @@ class Base(unittest.TestCase):
         # before: the caches live in the temp folder, never beside the engine.
         tm.PRICE_CACHE = os.path.join(self.tmp, "prices.json")
         tm.FX_CACHE = os.path.join(self.tmp, "fx_rates.json")
+        tm.LIMITS_CACHE = os.path.join(self.tmp, "limits.json")
         tm.SCAN_CACHE = os.path.join(self.tmp, "scan_cache.db")
         self._fx = tm.fx_rates
         tm.fx_rates = lambda: (dict(tm.FALLBACK_RATES), "test", False)

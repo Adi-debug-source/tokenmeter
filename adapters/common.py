@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import datetime as dt
+import glob
 import math
+import os
 import re
 
 _FRACTION = re.compile(r"\.(\d+)")
@@ -133,3 +135,16 @@ def home_note(var: str, value: str, label: str, default: str, what: str) -> str:
     return (f"{var} {shown}, which {label} reads as a folder relative to the one it is "
             f"working in{tilde}: Tokenmeter cannot know that folder, so it read {default} "
             f"instead, and {label} {what} kept elsewhere are not counted")
+
+
+def other_homes(default: str, *holding: str) -> list:
+    """The folders beside a harness's own whose names start with its name and
+    a hyphen and that hold everything named, as "~/.claude-work". A link to
+    one already listed is the same folder and is left out."""
+    seen, out = {os.path.realpath(os.path.expanduser(default))}, []
+    for path in sorted(glob.glob(glob.escape(os.path.expanduser(default)) + "-*")):
+        real = os.path.realpath(path)
+        if real not in seen and all(os.path.exists(os.path.join(path, x)) for x in holding):
+            seen.add(real)
+            out.append(os.path.join("~", os.path.basename(path)))
+    return out

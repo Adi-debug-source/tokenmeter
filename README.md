@@ -25,8 +25,8 @@ Nothing about your usage leaves your Mac.
 On a subscription, a coding agent's usage is not billed per token, so you never see what it would cost. Tokenmeter works it out from the logs Claude Code, Codex, Gemini CLI and four other harnesses leave on disk. It is a counterfactual, not a bill.
 
 <table>
-<tr><td><b>Four ways to see it</b></td><td>A menu bar app, a status line for Claude Code, a terminal report and an offline dashboard, all showing one engine's figures.</td></tr>
-<tr><td><b>Numbers you can check</b></td><td>Claude Code's figures match its own <code>total_cost_usd</code> to ten decimal places. 213 tests, most guarding a bug that was once real.</td></tr>
+<tr><td><b>Four ways to see it</b></td><td>A menu bar app that can also keep each plan's limits at the edge of the screen, a status line for Claude Code, a terminal report and an offline dashboard, all showing one engine's figures.</td></tr>
+<tr><td><b>Numbers you can check</b></td><td>Claude Code's figures match its own <code>total_cost_usd</code> to ten decimal places. 235 tests, most guarding a bug that was once real.</td></tr>
 <tr><td><b>Every rate from its maker</b></td><td>Ten providers' price tables, each rate read from the provider's own page, dated, pinned by a test and compared with the live page daily.</td></tr>
 <tr><td><b>Yours alone</b></td><td>Standard-library Python and a small Swift app. No packages, no account, no telemetry.</td></tr>
 </table>
@@ -56,7 +56,7 @@ It needs macOS 12 or later, Python 3.9 or later with no packages to install, and
 <summary>Updating and removing</summary>
 
 - **Updating.** Inside the clone, `git pull` and run `./install.sh` again. With Homebrew, `brew upgrade tokenmeter` and run `tokenmeter-setup` again: the formula lives in this repository, and Homebrew cannot write to your home folder itself, which is why setup is a separate step.
-- **Removing.** `./install.sh --uninstall` inside the clone, or `tokenmeter-setup --uninstall` then `brew uninstall tokenmeter`. Your usage history is kept. Files are moved to the Bin rather than deleted, except the login item's generated plist, which is removed.
+- **Removing.** `./install.sh --uninstall` inside the clone, or `tokenmeter-setup --uninstall` then `brew uninstall tokenmeter`. Your usage history is kept; the past weeks of your plans' limits go to the Bin with the engine, in `.limits.json`. Files are moved to the Bin rather than deleted, except the login item's generated plist, which is removed.
 
 </details>
 
@@ -74,9 +74,24 @@ The running figure, always visible, refreshed every 90 seconds, and a short menu
 - **What your plan is worth**, once you type what you pay a month in Preferences: this month's use at API rates, what you pay and how many times over it is. Nothing is looked up and no account is needed.
 - **A warning row** appears only when a note needs attention, such as unverified readers carrying a real share of the total or a price page that no longer matches for a model you have used. Every note is in its submenu and on the dashboard.
 - **Where Today Went** follows the period you ticked: its cost split into cache writes, cache reads, output and input, in the dashboard's colours, then the all-time split by model. **Break Down By** inside it switches that to harness or provider.
-- **Preferences** (Cmd+comma) holds the currency, one of seven, your monthly plan's price if you want it compared, and Show Tokens.
+- **Preferences** (Cmd+comma) holds the currency, one of seven, your monthly plan's price if you want it compared, Show Tokens, and the switch for the logos described next.
 
 The image is the real app running against the demo history.
+
+<br clear="right">
+
+### Your plans at the edge of the screen
+
+<img src="docs/screenshots/beads.png" alt="A card open beside four logos on the screen's edge: Claude's three limits, and what the week would have cost by model" width="340" align="right">
+
+A small logo for each plan in use, on whichever edge of the screen you drag it to. The ring round a logo fills as that plan's tightest limit does. Point at one and a card grows out of it:
+
+- **How much of each limit is used**, and when it starts again: the five hours, the week, and a model's own weekly limit when the plan has one.
+- **What this week would have cost at API rates**, from one weekly reset to the next, by model, with what 1% of the week comes to and how last week ended.
+- **Every account.** A second Claude or Codex account in a folder of its own, such as `~/.claude-work`, has a logo of its own.
+- **Anything else you used in the last 7 days**, such as OpenRouter or Gemini, with its spend alone.
+
+It is off until you switch on **Show Plans at the Screen's Edge** in Preferences. While it is on, Claude Code is asked for your limits every five minutes, which uses none of them ([what that sends](#privacy)). Codex's limits come from its logs and have not yet been checked against a real one. The logos are those of the apps on your own Mac, with a plain symbol or a letter where there is none.
 
 <br clear="right">
 
@@ -107,6 +122,7 @@ tokenmeter --sessions           # the dearest sessions
 tokenmeter --html               # the dashboard, written to ~/Downloads and opened
 tokenmeter --html --no-open     # the dashboard, written but not opened
 tokenmeter --currency GBP       # USD is the default; GBP, EUR, INR, CAD, AUD and JPY also work
+tokenmeter --subscriptions      # each plan's limits, and every week so far at API rates
 tokenmeter --plan 30            # what you pay a month, beside this month's use at API rates
 tokenmeter --list-adapters      # which harnesses were found, and how far to trust each
 tokenmeter --list-prices        # every model with a checked price, and its rates
@@ -134,7 +150,7 @@ Tokenmeter's only claim is that its numbers are right, so most of the work in it
 - **Each call is counted once.** Harnesses write the same response several times: once per streamed block, again when a session is resumed or forked. Counting log lines overstates usage several times over; Tokenmeter keys every call by its response id and keeps the complete copy.
 - **History outlives the logs.** Claude Code deletes transcripts after 30 days by default. Tokenmeter keeps its own ledger of tokens, never money, so 'all time' does not shrink and the whole history reprices when a rate table changes.
 - **Rates are dated.** A price change is a new dated row, never an edit, so a call is always priced at the rate in force on the day it was made.
-- **Most of its tests guard a bug that was once real.** There are 212, standard library only, with no network, and they run in about four seconds. Each names in its docstring the bug it guards. CI runs them on macOS and, on Linux, under Python 3.9, 3.13, 3.14 and 3.15, where everything must also compile with warnings as errors.
+- **Most of its tests guard a bug that was once real.** There are 235, standard library only, with no network, and they run in about four seconds. Each names in its docstring the bug it guards. CI runs them on macOS and, on Linux, under Python 3.9, 3.13, 3.14 and 3.15, where everything must also compile with warnings as errors.
 - **No packages, no account, no telemetry.** The engine is standard-library Python. A report fetches only public price lists, pricing pages and exchange rates, and `--offline` stops those.
 
 ## How it works
@@ -156,7 +172,7 @@ flowchart LR
 3. **Price.** Each call is priced from its own provider's table at the rate in force that day.
 4. **Remember.** Every priced call is written to a ledger, `~/.claude/cost-ledger.jsonl`, so history outlives the logs.
 
-All the arithmetic lives in `tokenmeter.py`, about 4,800 lines of standard-library Python. The adapters only read, the price tables only hold rates, and the menu bar app (Swift and AppKit), the status line and the dashboard (plain JavaScript and SVG, no libraries) only display what the engine computes. A second copy of any calculation is treated as a bug.
+All the arithmetic lives in `tokenmeter.py`, about 5,200 lines of standard-library Python. The adapters only read, the price tables only hold rates, and the menu bar app (Swift and AppKit), the status line and the dashboard (plain JavaScript and SVG, no libraries) only display what the engine computes. A second copy of any calculation is treated as a bug.
 
 It is quick enough for the menu bar to run every 90 seconds. A refresh keeps the total of every call that can no longer change and adds only the transcripts in use, so on a history of 151,000 calls in 6 GB of transcripts it takes about half a second where counting everything takes 8, and every figure, note and ledger row comes out the same. An all-time report and the dashboard start from the same total. Each new day, and anything that could change an old call, still counts everything. `python3 tests/bench.py` measures it on an invented history of the same shape.
 
@@ -174,8 +190,8 @@ Tokenmeter finds each harness's logs by itself. Each reader carries a verificati
 
 | Harness | Status | What it reads |
 |---|---|---|
-| Claude Code | **verified** | `~/.claude/projects`, subagents and workflow agents included |
-| OpenAI Codex CLI | unverified | `~/.codex/sessions` and `archived_sessions` |
+| Claude Code | **verified** | `~/.claude/projects`, and `~/.claude-*/projects` for further accounts, subagents and workflow agents included |
+| OpenAI Codex CLI | unverified | `~/.codex/sessions` and `archived_sessions`, and the same in `~/.codex-*` |
 | Gemini CLI | unverified | `~/.gemini/tmp/*/chats` |
 | OpenCode | unverified | `~/.local/share/opencode/opencode*.db` |
 | Kilo Code | unverified | `~/.local/share/kilo/kilo*.db`, from version 7.0 on |
@@ -249,6 +265,7 @@ Environment variables move the ledger and the caches, set the currency, switch t
 | `TOKENMETER_OFFLINE` | `1` to make no network requests: no price lookups, no daily check of the price pages and no exchange rates; a saved rate is used at any age, else a built-in estimate. `--check-prices` still reads the pages it is asked to check |
 | `TOKENMETER_PRICE_CACHE` | Where looked-up prices are saved (default `.fetched_prices.json` beside the engine) |
 | `TOKENMETER_SCAN_CACHE` | Where the scan cache is kept (default `.scan_cache.db` beside the engine): what each Claude Code transcript held when it was last read, so one that has not changed is not read again. It can be deleted at any time; the next run reads everything once and writes it again |
+| `TOKENMETER_LIMITS_CACHE` | Where each plan's last limits and the weeks seen so far are kept (default `.limits.json` beside the engine). No log says when a week began, so with this file gone past weeks start again from the current one |
 | `TOKENMETER_STATUS_TOKENS` | `1` to have the status line give today's total tokens beside today's cost, as `$4.56 · 1.20M today`. Off unless set to something other than `0`, so the line stays as it was. The menu bar has a switch of its own, Show Tokens, in its Preferences window |
 | `OPENCODE_DB` | Another OpenCode database to read, as a full path or a name inside OpenCode's data folder, as well as its `opencode*.db` files |
 | `NO_COLOR` | Any value but an empty one turns colour off in everything `tokenmeter` prints. Without it, colour is used only when the output goes to a terminal, so a pipe, a file and Claude Code's `/tokenmeter` get plain text. The status line keeps its colours, which Claude Code shows |
@@ -271,9 +288,10 @@ The menu bar app is started by launchd and does not see your shell's variables; 
 
 Tokenmeter runs on your Mac and reports to nobody.
 
-- **Reads:** the logs your harnesses already keep under your home folder, and nothing else.
+- **Reads:** the logs your harnesses already keep under your home folder and, for your plans' limits, the copy Claude Code keeps in `~/.claude.json` and which account it belongs to; nothing else in that file is used. Never a login, a token or a cookie.
 - **Writes:** its ledger of token counts, `~/.claude/cost-ledger.jsonl`, a few caches beside the engine, and the dashboard page you ask for. The ledger holds tokens, never prompts, replies or money.
 - **Sends:** nothing about you. It fetches public price lists, pricing pages and exchange rates; the one thing that ever names anything of yours is a lookup of an OpenAI model no table has, whose address carries the model's name. `--offline` or `TOKENMETER_OFFLINE=1` stops every request.
+- **Asks Claude Code**, only while your plans are shown at the screen's edge or when you run `--subscriptions`: it starts your own Claude Code with no prompt, and that asks Anthropic for your limits, signed in as you, as its `/usage` screen does. Tokenmeter never sees the login. The two switches above stop this as well.
 - **No account, no key, no telemetry.** There is nothing to sign in to.
 
 [SECURITY.md](SECURITY.md) says exactly which requests are made and how to report a vulnerability privately.

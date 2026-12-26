@@ -706,7 +706,7 @@ def write_claude(dice: Dice, sessions: list, live_root: str, swept_root: str,
 
 # MARK: - Writing the other harnesses
 
-def write_codex(dice: Dice, sessions: list, codex_home: str) -> None:
+def write_codex(dice: Dice, sessions: list, codex_home: str, now: dt.datetime) -> None:
     for s in sessions:
         start = s.calls[0][0] - dt.timedelta(seconds=dice.uniform(3, 9))
         local = start.astimezone()
@@ -763,9 +763,10 @@ def write_codex(dice: Dice, sessions: list, codex_home: str) -> None:
                 "info": {"total_token_usage": dict(total), "last_token_usage": last,
                          "model_context_window": 272000},
                 "rate_limits": {"limit_id": "plus_5h", "limit_name": "5h",
-                                "primary": {"used_percent": round(used, 1), "window_minutes": 300},
-                                "secondary": {"used_percent": round(used / 6, 1),
-                                              "window_minutes": 10080},
+                                "primary": {"used_percent": round(used, 1), "window_minutes": 300,
+                                            "resets_at": int((now + dt.timedelta(minutes=242)).timestamp())},
+                                "secondary": {"used_percent": round(used * 2, 1), "window_minutes": 10080,
+                                              "resets_at": int(next_reset(now, 3, 16, 30).timestamp())},
                                 "plan_type": "plus"}})
         write_lines(path, lines, s.calls[-1][0])
 
@@ -897,6 +898,36 @@ def write_opencode(dice: Dice, sessions: list, data_home: str) -> str:
     return path
 
 
+# MARK: - Limits
+
+def next_reset(now: dt.datetime, weekday: int, hour: int, minute: int) -> dt.datetime:
+    """The next such time of the week after now, Monday being 0."""
+    then = (now + dt.timedelta(days=(weekday - now.weekday()) % 7)).replace(hour=hour, minute=minute)
+    return then if then > now else then + dt.timedelta(days=7)
+
+
+def write_limits(env: dict, now: dt.datetime) -> None:
+    """The limits Claude Code keeps for a signed-in account, and one week
+    Tokenmeter has seen end, all invented as the rest is."""
+    reset = next_reset(now, 1, 9, 30)
+    iso = lambda t: utc(t).isoformat()
+    row = lambda kind, percent, t, scope=None: {"kind": kind, "percent": percent, "resets_at": iso(t),
+                                                "scope": scope}
+    with open(os.path.join(env["CLAUDE_CONFIG_DIR"], ".claude.json"), "w", encoding="utf-8") as f:
+        json.dump({"oauthAccount": {"accountUuid": "sam", "organizationType": "claude_pro"},
+                   "cachedUsageUtilization": {
+                       "accountUuid": "sam", "fetchedAtMs": int(now.timestamp() * 1000), "utilization": {
+                           "limits": [row("session", 38, now + dt.timedelta(minutes=134)),
+                                      row("weekly_all", 61, reset),
+                                      row("weekly_scoped", 44, reset, {"model": {"display_name": "Fable"}})],
+                           "seven_day_breakdown": {"rows": [{"key": "claude_code", "percent_of_limit": 54}]}}}}, f)
+    end = (reset - dt.timedelta(days=7)).timestamp()
+    who = engine(env).limits.digest("sam")
+    with open(env["TOKENMETER_LIMITS_CACHE"], "w", encoding="utf-8") as f:
+        json.dump({"claude-code": {"reading": None, "who": who, "asked": 0, "weeks": [
+            {"who": who, "start": end - 7 * 86400, "end": end, "percent": 84}]}}, f)
+
+
 # MARK: - The ledger, by the engine
 
 def demo_env(folder: str) -> dict:
@@ -913,6 +944,7 @@ def demo_env(folder: str) -> dict:
         "TOKENMETER_LEDGER": os.path.join(home, ".claude", "cost-ledger.jsonl"),
         "TOKENMETER_PRICE_CACHE": os.path.join(folder, "fetched-prices.json"),
         "TOKENMETER_SCAN_CACHE": os.path.join(folder, "scan-cache.db"),
+        "TOKENMETER_LIMITS_CACHE": os.path.join(folder, "limits.json"),
         "TOKENMETER_OFFLINE": "1",
         "TOKENMETER_CURRENCY": "USD",
         "CODEX_HOME": os.path.join(home, ".codex"),
@@ -1046,7 +1078,8 @@ def main(argv=None) -> None:
     swept = os.path.join(folder, "swept-transcripts")
     live_files, swept_files = write_claude(dice, claude, env["TOKENMETER_CLAUDE_PROJECTS"],
                                            swept, now)
-    write_codex(dice, codex, env["CODEX_HOME"])
+    write_codex(dice, codex, env["CODEX_HOME"], now)
+    write_limits(env, now)
     write_gemini(dice, gemini, home)
     write_opencode(dice, opencode, env["XDG_DATA_HOME"])
 

@@ -6,9 +6,9 @@ Settings.
 
 ## Description
 
-> What your AI coding would have cost at API rates. Prices Claude Code, Codex and other agents' local logs, with a menu bar app, a status line and a dashboard. Your usage stays on your Mac.
+> What your AI coding would have cost at API rates. Prices Claude Code, Codex and other agents' local logs, with your plans' limits at the screen's edge, a menu bar app, a status line and a dashboard. Your usage stays on your Mac.
 
-That is 187 characters; GitHub allows 350. A shorter one, if it should fit
+That is 228 characters; GitHub allows 350. A shorter one, if it should fit
 on one line of a search result (125 characters):
 
 > What your AI coding would have cost at API rates: a menu bar app, status line and dashboard for Claude Code and other agents.

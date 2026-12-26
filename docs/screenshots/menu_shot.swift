@@ -27,7 +27,7 @@
 // the computer. A key posted to the copy closes its menu instead.
 //
 // Run it from the top of the repository, after building the app:
-//   swiftc -O -o costbar/costbar costbar/main.swift -framework AppKit
+//   swiftc -O -o costbar/costbar costbar/main.swift costbar/beads.swift -framework AppKit
 // The app runs the installed engine, so install the version the picture is
 // for first. Take it on the day make_demo.py's --now names, since Today and
 // the last 7 and 30 days come from the real clock, on a Retina screen, in
@@ -102,7 +102,7 @@ let folder = URL(fileURLWithPath: positional[0])
 let output = URL(fileURLWithPath: positional[1])
 let binary = FileManager.default.currentDirectoryPath + "/costbar/costbar"
 guard FileManager.default.isExecutableFile(atPath: binary) else {
-    fail("No build at \(binary). Run: swiftc -O -o costbar/costbar costbar/main.swift -framework AppKit")
+    fail("No build at \(binary). Run: swiftc -O -o costbar/costbar costbar/main.swift costbar/beads.swift -framework AppKit")
 }
 
 // env.sh is make_demo.py's own: one export KEY='value' a line.

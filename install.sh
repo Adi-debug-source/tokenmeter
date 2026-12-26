@@ -143,7 +143,7 @@ for d in adapters pricing fonts dashboard; do
     cp -R "$SRC/$d" "$TARGET/$d"
 done
 find "$TARGET" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
-cp "$SRC/tokenmeter.py" "$SRC/statusline.py" "$TARGET/"
+cp "$SRC/tokenmeter.py" "$SRC/limits.py" "$SRC/statusline.py" "$TARGET/"
 chmod +x "$TARGET/tokenmeter.py" "$TARGET/statusline.py"
 python3 "$TARGET/tokenmeter.py" --version >/dev/null || { echo "  the engine will not run under this python3"; exit 1; }
 say "engine installed in $TARGET"
