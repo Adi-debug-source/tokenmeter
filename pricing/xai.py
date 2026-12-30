@@ -20,8 +20,9 @@ Rules taken from the pages and modelled here:
   - Web search is $5 per 1,000 calls.
 
 Not modelled: the 1.1x US regional endpoint, the Batch discount, other tool
-fees (X search, code execution, collections), and Grok 4.7 Fast, which is
-not on the public API.
+fees (X search, code execution, collections). Grok 4.7 Fast is not on the
+public API; Grok Build offers it at "2x the price", and it is priced as
+grok-4.7 at the fast rate (names.py).
 """
 
 from .common import money

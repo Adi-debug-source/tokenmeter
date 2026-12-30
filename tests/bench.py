@@ -161,7 +161,8 @@ def measure(python: str, scale: float, runs: int) -> dict:
                "XDG_DATA_HOME": os.path.join(home, "no-xdg"),
                "KIMI_CODE_HOME": os.path.join(home, "no-kimi"),
                "DSH_HOME": os.path.join(home, "no-dsh"),
-               "GEMINI_CLI_HOME": os.path.join(home, "no-gemini")}
+               "GEMINI_CLI_HOME": os.path.join(home, "no-gemini"),
+               "GROK_HOME": os.path.join(home, "no-grok")}
         tm = [python, os.path.join(engine, "tokenmeter.py")]
         status = [python, os.path.join(engine, "statusline.py")]
         session = json.dumps({"model": {"display_name": "Opus 5.5"}, "transcript_path": longest})

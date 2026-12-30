@@ -17,7 +17,7 @@ from helpers import (FIXTURES, GOOD_IMPORT, Base, cli, cost_of, record, slurp, t
                      zstd_compress)
 
 from adapters import codex as codex_module
-from adapters import claude_code, deepseek_harness, gemini_cli, kilo_code, kimi_code, opencode
+from adapters import claude_code, deepseek_harness, gemini_cli, grok_build, kilo_code, kimi_code, opencode
 from adapters.common import parse_time
 
 
@@ -943,6 +943,45 @@ class TestDeepSeekHarnessAdapter(Base):
         self.assertEqual(overall["calls"], self.expected["totals"]["calls"])
 
 
+class TestGrokBuildAdapter(Base):
+    """Grok Build's log and session files as grok 1.0.122 writes them, with invented content."""
+
+    A, B, C = (f"01a00000-0000-7000-8000-00000000000{x}" for x in "abc")
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(os.path.join(FIXTURES, "grok-build", "home"), os.path.join(self.tmp, "grok"))
+        tm.ADAPTER_ROOTS[grok_build.NAME] = [os.path.join(self.tmp, "grok", ".grok", "logs")]
+        tm._ONLY[:] = [grok_build.NAME]
+
+    def test_each_call_is_read_and_priced_by_itself(self):
+        """Guards against cached input or reasoning counted twice, a turn's calls added up before
+        the 200K rule is applied, a call priced as the model picked while it was running, the fast
+        variant at the standard rate, and a call lost once Grok trims the line naming its model."""
+        got = {(ev["session"], ev["when"].strftime("%M:%S")): ev
+               for ev in tm.iter_events(tm.transcripts(), ledger=False)}
+        want = {(self.A, "00:05"): ("grok-4.7", 8000, 4000, 500, 0.021),
+                (self.A, "00:20"): ("grok-4.7", 30000, 180000, 1000, 0.312),
+                (self.B, "05:10"): ("grok-4.6", 4000, 1000, 100, 0.0091),
+                (self.B, "05:20"): ("grok-4.7", 1000, 5000, 200, 0.0114)}
+        self.assertEqual(set(got), set(want))
+        for key, (model, fresh, cached, out, dollars) in want.items():
+            with self.subTest(call=key):
+                c = got[key]["cost"]
+                self.assertEqual((got[key]["model"], got[key]["provider"], got[key]["project"]),
+                                 (model, "xai", "/Users/example/code/demo"))
+                self.assertEqual((c["_tokens"]["input"], c["_tokens"]["cache_read"],
+                                  c["_tokens"]["output"]), (fresh, cached, out))
+                self.assertAlmostEqual(cost_of(c), dollars, places=12)
+
+    def test_a_call_that_cannot_be_priced_exactly_is_reported(self):
+        """Guards against a call with no model, or to another maker's, being guessed at or dropped
+        in silence."""
+        said = " ".join(n["text"] for n in json.loads(cli("--json", "--no-ledger"))["notes"])
+        self.assertIn("1 Grok Build call had no model recorded before it and was not counted", said)
+        self.assertIn("1 Grok Build call to a model that is not Grok was not counted", said)
+
+
 class TestReaderStatus(Base):
     def test_only_a_reader_run_on_real_logs_is_called_verified(self):
         """A reader built from a harness's source alone must say so on every
@@ -1270,6 +1309,7 @@ class TestWrongShapes(Base):
         else:
             home, sub = {"gemini-cli": ("home", (".gemini", "tmp")),
                          "kimi-code": ("home", (".kimi-code", "sessions")),
+                         "grok-build": ("home", (".grok", "logs")),
                          "deepseek-harness": ("dsh-home", ("sessions",))}[name]
             shutil.copytree(os.path.join(FIXTURES, name, home), os.path.join(self.tmp, name))
             root = os.path.join(self.tmp, name, *sub)
@@ -1332,6 +1372,9 @@ class TestWrongShapes(Base):
                       (("model",), 5), (("usage", "output"), "lots")],
         "deepseek-harness": [None, (("seq",), BAD), (("data", "model"), 5),
                              (("data", "message", "id"), BAD), (("data", "usage", "inputTokens"), "lots")],
+        "grok-build": [None, (("sid",), BAD), (("sid",), 5), (("ts",), 5), (("ctx",), 5),
+                       (("ctx", "model"), BAD), (("ctx", "model_elapsed_ms"), 1e300),
+                       (("ctx", "prompt_tokens"), "lots")],
         "opencode": [None, (("providerID",), BAD), (("providerID",), 5), (("modelID",), 5),
                      (("modelID",), BAD), (("path", "cwd"), 5), (("path", "cwd"), BAD), (("path",), 5),
                      (("tokens", "cache"), 5), (("time",), 5), (("model",), 5), (("id",), BAD),

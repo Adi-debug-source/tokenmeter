@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Grok Build is counted.** The `grok` command's calls are read one by one
+  from `~/.grok/logs/unified.jsonl` and priced at xAI's rates, the higher
+  rate from 200K prompt tokens included. On 14 short real sessions the calls,
+  tokens and cost all matched Grok's own totals exactly. It is still marked
+  unverified: subagents, resumed sessions and long prompts have not been
+  checked.
+- Grok trims that log as it grows, so calls it trimmed before Tokenmeter
+  first ran are not counted.
+- `grok-4.7-build-fast` is priced at twice `grok-4.7`, as Grok's own model
+  list says.
+
 ## 2.0.0, 26 December 2026
 
 - **Your plans at the edge of the screen.** A small logo for each plan in use,

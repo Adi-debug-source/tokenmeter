@@ -114,6 +114,7 @@ name translation maps host and harness spellings to the maker's ids. What each o
 - **Kimi Code:** the model as sent in `llm.request`, never the alias (`kimi-code/k3`): for example `k3`, or whatever a custom provider is configured with (`claude-sonnet-4-6`). Kimi's own names come from a server catalogue, so the source does not list them.
 - **DeepSeek Harness:** the model as requested, beside its route: `deepseek-flash` or `deepseek-v4-pro` through `deepseek-official` or `deepseek-account`, and pi-ai routes' own ids such as `claude-sonnet-4-5` through `anthropic`, `gpt-6.1-sol` through `openai-codex` (recorded under `openai`) and `k3` through `kimi-coding` (recorded under `moonshot`).
 - **Kilo Code:** as OpenCode, the model id beside its provider id (`claude-sonnet-4-5` through `anthropic`); a call a custom auto router sent on names the model and provider it went to (`gpt-5.2-codex` through `openai`); Kilo's own gateway records OpenRouter-style ids and router ids (`anthropic/claude-sonnet-4`, `kilo-auto/balanced`) through `kilo`, which has no table.
+- **Grok Build:** the id that was picked, `grok-4.7` or `grok-4.7-build-fast`, from `model changed` or `turn_started`. The id that served it (`grok-4.7-build`) is only in its per-turn totals, which are not read.
 
 ## Plan-route model ids for the name translation
 
@@ -196,13 +197,13 @@ Sources, read on 2 November 2026:
 
 A reader ships only when every call it counts is exact: per API call, or
 provably equal to the per-call figures. These harnesses were read on 1
-November 2026 (the Cline VS Code extension, Roo Code, Kilo Code 5, Zoo Code, Continue and the last five on 2 November 2026)
+November 2026 (the Cline VS Code extension, Roo Code, Kilo Code 5, Zoo Code, Continue and the last four on 2 November 2026)
 and do not meet that, so
 each has a finding instead: where its logs live, what they record, the
 evidence, and what a precise reader would need. Anyone who can get at per-call counts some other way can still use the
 importer.
 
-The last five also had a third-party parser to follow, CodeBurn
+The last four also had a third-party parser to follow, CodeBurn
 (https://github.com/getagentseal/codeburn at 7f88c25, version 0.9.27, read 2
 November 2026). It was used as a lead only: each fact was traced to the
 maker's docs or published package where possible, and "(CodeBurn only)" marks
@@ -377,15 +378,6 @@ A fork of Roo Code that keeps its task format, read for what differs.
 - **Evidence:** Read 2 November 2026: https://www.npmjs.com/package/@ampcode/cli-linux-x64/v/0.0.1793635240-gf2548c (UTF-16 source; the quoted strings, `"device-id.json"`, and `AMP_MAX_LOG_FILE_SIZE` beside `604800000`); `dist/main.js` of https://www.npmjs.com/package/@sourcegraph/amp/v/0.0.1764532887-gf7d9e8 (`"usage-ledger:event"`, `"threads-development":"threads"`), and of 0.0.1769918305-g4da868, 0.0.1772323326-g24a24e (merge before `"assistant:message-update"`), 0.0.1774945076-g24095c, 0.0.1775506128-g723f16, 0.0.1776442618-g1706e0 and 0.0.1777594497-gcbffc5 at the same URL; `@sourcegraph/amp-sdk` 0.1.0-20260729105907-g72d5ca3 `dist/types.d.ts`; https://ampcode.com/manual, https://ampcode.com/docs/threads, https://ampcode.com/docs/pricing, https://ampcode.com/news/amp-free-is-ad-free. https://github.com/getagentseal/codeburn at 7f88c25 `src/providers/amp.ts` was a lead only.
 - **What a precise reader would need:** Current Amp leaves nothing local to price; only the signed-in server export would do. Do not ship. Older files could be priced per `inference` ledger event or per assistant `usage`, once a real file proves the `toMessageId` join is one to one and shows whether subagent threads were saved separately. One real free-tier log from a current install would not settle this: it has no thread file, and the cache logs' content is unknown. A pre-April 2026 `threads/*.json`, or an `amp threads export` from a free account, would.
 
-### Grok Build
-
-- **Product:** Grok Build, xAI's coding agent; command `grok`, a closed Rust binary (crates `xai-grok-shell`, `xai-grok-telemetry`) installed by https://x.ai/cli/install.sh (or `install.ps1`) into `~/.grok/bin`; xAI's docs give no npm route. npm `@vibe-kit/grok-cli` 0.0.34 is an unrelated community tool writing only settings (`~/.grok/user-settings.json`, `.grok/settings.json`) and no usage: out of scope. CodeBurn's `grokbot.ts` reads Grok Bot, a separate xAI desktop app (CodeBurn only): not this harness.
-- **Where:** `$GROK_HOME`, default `~/.grok` (Windows `%USERPROFILE%\.grok`). Sessions at `sessions/<url-encoded-cwd>/<session-id>/` (`summary.json`, `updates.jsonl`, `signals.json` and more); process log `logs/unified.jsonl`, which the binary trims (threshold unknown). `GROK_HOME` moves both. `GROK_LOG_FILE` enables a file log (default level `debug`, filtered by `RUST_LOG`); whether it affects `unified.jsonl` is unknown.
-- **What it records:** `unified.jsonl` lines carry `ts, src, pid, ver, lvl, sid, msg, ctx`. Per model call, `msg: "shell.turn.inference_done"`, beside which the binary names `cached_prompt_tokens` and `completion_tokens`; `ctx.prompt_tokens`, `reasoning_tokens` and `loop_index` on that line are CodeBurn only. CodeBurn reads no model id, cache write or request id there and takes the model from earlier `model changed` lines (an event the binary has, with a `model` field); absence is unproven. `updates.jsonl` gets a `turn_completed` update per prompt with `usage` (`inputTokens`, `outputTokens`, `cachedReadTokens`, `cacheCreationTokens`, `reasoningTokens`, `modelCalls`, `costUsdTicks` at 1e10 per USD, `costIsPartial`, `modelUsage`, all named in the binary): totals over many calls; per embedded docs, `inputTokens` includes cache, and compaction and side-model calls are left out.
-- **Exact per-call counts:** Plausibly local, in `inference_done`, but unproven: model attribution is inferred, the log is trimmed, and whether `completion_tokens` includes reasoning is undocumented (CodeBurn assumes it does; xAI's caching example has reasoning 0). `turn_completed` and `grok usage <session-id> [turn]` are exact per prompt only. An opt-in OpenTelemetry stream (`[telemetry] otel_enabled`, `GROK_EXTERNAL_OTEL`) emits `grok_code.api_request` per call with `model`, `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens` (no cache write) to a live collector or console only.
-- **Evidence:** https://docs.x.ai/build/overview.md, https://docs.x.ai/build/settings.md, https://docs.x.ai/build/settings/reference.md, https://docs.x.ai/build/features/sessions.md, https://docs.x.ai/build/cli/headless-scripting.md and https://docs.x.ai/developers/advanced-api-usage/prompt-caching/usage-and-pricing.md, read 2 November 2026; https://x.ai/cli/install.sh (stable channel 1.0.70, 2 November 2026); binary `grok-1.0.70-linux-x86_64.gz` (sha256 `11d27a30...4bcc`), strings only: embedded docs (session layout, `grok usage`, headless token policy, OpenTelemetry schema, `GROK_LOG_FILE`), `unified_log.rs` field names. https://github.com/getagentseal/codeburn `src/providers/grok.ts` at 7f88c25 (v0.9.27, 2 November 2026), lines 10 to 30, 131 to 137, `inferenceUsage` (469 to 483), `createUnifiedLogParser` (526 to 604).
-- **What a precise reader would need:** A real `unified.jsonl` and matching session dir showing each `inference_done` `ctx` in full, its model link, whether `completion_tokens` includes reasoning, that per-call sums equal `turn_completed` totals, and the trim threshold. xAI's caching page lists no cache-write rate, so cache writes matter only for BYOK models (inferred). One real free-tier log would mostly settle it: one multi-call session with reasoning settles the fields and sums; trimming and BYOK cache writes need longer use. No free tier was found (the binary's strings mention SuperGrok and API keys); unestablished.
-
 ### Antigravity
 
 - **Where:** the App (2.28.2), the IDE (2.6.0) and the CLI `agy` (1.4.10), which installs to `~/.local/bin`, or `%LOCALAPPDATA%\agy\bin` on Windows. Their app data directories are `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` and `~/.gemini/antigravity-ide`. SQLite (`.db`) has been the CLI's conversation format since 1.0.4 (1 June 2026). The path `<dir>/conversations/<id>.db`, older conversations kept as `.pb`, an `implicit/` folder for the CLI and IDE, and `%USERPROFILE%\.gemini` on Windows are CodeBurn only. No documented variable moves these; `ANTIGRAVITY_GEMINI_DIR` is only a string in the SDK binary, effect unknown.
@@ -398,14 +390,14 @@ A fork of Roo Code that keeps its task format, read for what differs.
 
 Looked at, with findings above: Aider, Cline CLI, the Cline VS Code
 extension, Goose, Crush, Hermes Agent, Qwen Code, Roo Code, Kilo Code 5 and
-earlier, Zoo Code, Continue, Cursor CLI, GitHub Copilot CLI, Amp, Grok Build
-and Antigravity. Kilo Code 7, a fork of OpenCode, has a reader. Of Roo Code's
+earlier, Zoo Code, Continue, Cursor CLI, GitHub Copilot CLI, Amp
+and Antigravity. Kilo Code 7, a fork of OpenCode, has a reader, and so has
+Grok Build, whose open points real logs settled on 30 December 2026. Of Roo Code's
 task format family, only the Cline VS Code extension names a model on each
 record, and not reliably the one that answered. Of the
-last five, GitHub Copilot CLI keeps per-call counts on disk
+last four, GitHub Copilot CLI keeps per-call counts on disk
 (`assistant_usage_events`), though rows can be missing; Antigravity (`.db`
-conversations) and Grok Build (`unified.jsonl`) appear to, on evidence that
-rests partly on CodeBurn. Each has open points that a real log must settle
+conversations) appears to, on evidence that rests partly on CodeBurn. Each has open points that a real log must settle
 before a reader is written. Cursor CLI and current Amp keep no counts locally; their users are
 better served by an exporter from the maker's server data to the import
 format than by guessing at their storage.

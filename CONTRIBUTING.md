@@ -4,7 +4,7 @@ Thank you for looking. Tokenmeter's only claim is that its numbers are right, so
 
 ## Three ways to help, smallest first
 
-1. **Compare a figure with your own records.** If you use Codex, Gemini CLI, OpenCode, Kilo Code, Kimi Code or DeepSeek Harness, run `tokenmeter --by source` and compare it with what the harness or your invoice says. Open an issue whether it matches or not: one real sample is what promotes a reader from unverified to verified.
+1. **Compare a figure with your own records.** If you use Codex, Gemini CLI, OpenCode, Kilo Code, Kimi Code, DeepSeek Harness or Grok Build, run `tokenmeter --by source` and compare it with what the harness or your invoice says. Open an issue whether it matches or not: one real sample is what promotes a reader from unverified to verified.
 2. **Report a wrong or missing price.** `tokenmeter --check-prices` compares every table with its provider's live page. If it disagrees, or a model you use is labelled as looked up, open an issue with the model's name and the provider's pricing page.
 3. **Send a change.** A new harness reader is described in [adapters/README.md](adapters/README.md); a new or changed price in [pricing/README.md](pricing/README.md).
 

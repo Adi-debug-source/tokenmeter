@@ -43,6 +43,14 @@ Source, read on 20 November 2026:
   "GLM-5.3-Flash Free", deprecated on 18 November 2026. An open-weight model,
   as OpenRouter's z-ai/glm-5.3-flash, so priced at its maker's rate. Zen's
   other ids are not mapped here.
+
+Source, read on 30 December 2026:
+- Grok Build 1.0.122. Its usage.json names the model that served a call
+  picked as grok-4.7 as grok-4.7-build, and the costUsdTicks beside it comes
+  to xAI's grok-4.7 rates exactly on all 14 sessions checked. Its own model
+  list (~/.grok/models_cache.json) names grok-4.7-build-fast "Grok 4.7 Fast",
+  "Fast variant. 2x the price.", which is the table's fast rate; the reader
+  marks those calls fast. No fast call has been checked against its cost.
 """
 
 NAMES = {
@@ -81,4 +89,8 @@ NAMES = {
 
     # OpenCode Zen, through any harness.
     ("", "opencode", "glm-5.3-flash-free"): ("zai", "glm-5.3-flash"),
+
+    # Grok Build, the ids its own service gives grok-4.7.
+    ("grok-build", "xai", "grok-4.7-build"): ("xai", "grok-4.7"),
+    ("grok-build", "xai", "grok-4.7-build-fast"): ("xai", "grok-4.7"),
 }

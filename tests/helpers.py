@@ -80,6 +80,7 @@ class Base(unittest.TestCase):
             "KIMI_CODE_HOME": os.path.join(self.tmp, "no-kimi-code"),
             "DSH_HOME": os.path.join(self.tmp, "no-dsh"),
             "GEMINI_CLI_HOME": os.path.join(self.tmp, "no-gemini"),
+            "GROK_HOME": os.path.join(self.tmp, "no-grok"),
             "CLAUDE_CONFIG_DIR": os.path.join(self.tmp, "no-claude")})
         env.start()
         self.addCleanup(env.stop)
