@@ -658,8 +658,8 @@ final class PreferencesWindow: NSWindowController {
         beadsRow.arrangedSubviews.first?.setAccessibilityElement(false)
         stack.addArrangedSubview(beadsRow)
         stack.addArrangedSubview(caption("Drag the logos to any edge; right-click one to hide it. Every five minutes this asks "
-                                         + "Claude Code for your limits, using none of them, and Hermes Agent for "
-                                         + "OpenRouter credit."))
+                                         + "Claude Code for your limits, using none, and Hermes Agent for OpenRouter\u{2019}s "
+                                         + "credit if that is on."))
         choices = ChoicesList(width: Self.textWidth) { [controller] in controller.choose($0, $1) }
         stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
         stack.addArrangedSubview(choices)
@@ -872,10 +872,10 @@ final class ChoicesList: NSStackView {
         for one in all { row[one.id]?.show(one, choices) }
         let shown = all.filter { choices.shows($0.id, leftOut: $0.leftOut) }.count
         said.stringValue = found == nil ? failed.map { "Your plans could not be read: \($0)." } ?? "Looking for your plans\u{2026}"
-            : all.isEmpty ? "Nothing found yet. A plan is listed here once Claude Code, Codex, Grok or Hermes Agent has been used on this Mac."
+            : all.isEmpty ? isOldEngine ? "No plan could be listed." : "Nothing found yet. A plan is listed here once Claude Code, Codex, Grok or Hermes Agent has been used on this Mac."
             : "\(all.count) found, \(shown == 0 ? "none" : "\(shown)") shown at the screen\u{2019}s edge."
-            + (isOldEngine ? " Tokenmeter\u{2019}s engine is older than this app, so the list may be short and the limits old. Install it again to put that right." : "")
-            + (failed == nil ? "" : " The last reading failed, so this may be out of date.")
+        said.stringValue += (found != nil && isOldEngine ? " Tokenmeter\u{2019}s engine is older than this app, so the list may be short and the limits old. Install it again to put that right." : "")
+            + (found == nil || failed == nil ? "" : " The last reading failed, so this may be out of date.")
         scroll.isHidden = all.isEmpty
         only.isHidden = all.isEmpty
         rows.layoutSubtreeIfNeeded()
@@ -979,8 +979,8 @@ final class ChoiceRow: NSBox {
             .filter { !$0.isEmpty }.joined(separator: " \u{00b7} ")
         let isUnasked = one.kind == "credit" && choices.saved[one.id] == false
         // Said on or off, so that no switch moves as it is pressed.
-        why.stringValue = one.kind != "credit" ? one.leftOut
-            : isUnasked ? "Not asked for while this is off." : "Asked for through Hermes Agent."
+        why.stringValue = isUnasked ? "Not asked for while this is off."
+            : one.kind == "credit" && one.leftOut.isEmpty ? "Your Hermes Agent app is asked for it." : one.leftOut
         why.isHidden = why.stringValue.isEmpty
         flip.state = on ? .on : .off
         flip.setAccessibilityLabel([one.name, one.plan, about.stringValue].filter { !$0.isEmpty }.joined(separator: " "))

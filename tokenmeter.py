@@ -3926,8 +3926,6 @@ def read_limits(ask: bool, now: float, credit: bool = True) -> dict:
         _save_limits({**saved, **out})
     for key in out:
         out[key]["home"] = "" if key.startswith("host:") else key.partition(":")[2]
-    if OPENROUTER in out and not credit:
-        out[OPENROUTER]["unasked"] = True
     return out
 
 
@@ -4007,7 +4005,7 @@ WHY_LEFT_OUT = {
     "copy": "May be a copy: nothing has been run from this folder.",
     "old": "Not read for over a month.",
     "none": "Cost only: nothing says how much is left.",
-    "off": "Not asked for while this is off."}
+    "credit": "Hermes Agent has no credit to show."}
 
 
 def _about(source: str, one: dict, card: dict) -> str:
@@ -4069,9 +4067,12 @@ def widget_list(slots: dict, accounts: dict, now: float, every_week: bool = Fals
                       key=lambda r: r["asof"], default=None)
         left_out = ""
         if not reading or not (reading["limits"] or reading.get("credit")):
-            if not spent(key, now - PLAN_KEPT) and not one.get("unasked"):
+            # OpenRouter is listed wherever Hermes is used, or switched off with
+            # nothing read it would leave no switch to turn it on by.
+            hermes = key == OPENROUTER and key not in hosts
+            if not hermes and not spent(key, now - PLAN_KEPT):
                 continue
-            left_out, reading = "off" if one.get("unasked") else "none", {"plan": "", "asof": None, "limits": [], "own_percent": None}
+            left_out, reading = "credit" if hermes else "none", {"plan": "", "asof": None, "limits": [], "own_percent": None}
         elif now - reading["asof"] > PLAN_KEPT:
             left_out = "old"
         # A window that has ended says nothing about the one after it.
@@ -4123,7 +4124,7 @@ def widget_list(slots: dict, accounts: dict, now: float, every_week: bool = Fals
             "credit": credit_lines(reading["credit"]) if reading.get("credit") else [],
             "waiting": waiting,
         }
-        out.append(dict(card, kind="credit" if card["credit"] or one.get("unasked") else "plan" if reading["limits"] or source in (claude_code.NAME, codex.NAME) else "call",
+        out.append(dict(card, kind="credit" if card["credit"] or left_out == "credit" else "plan" if reading["limits"] or source in (claude_code.NAME, codex.NAME) else "call",
                         about=_about(source, one, card), left_out=WHY_LEFT_OUT.get(left_out, "")))
     return out
 

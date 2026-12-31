@@ -781,7 +781,8 @@ on, which is what lets the engine start Claude Code.
   ways (`WHY_LEFT_OUT`). A reason shown only while off made the window grow
   under the pointer, and the switch just pressed moved.
 - **OpenRouter switched off is not asked for** (`--no-credit`), and is listed
-  even with nothing read, or there would be no switch to turn it on by. Claude
+  wherever Hermes is used, even with nothing read, or there would be no switch
+  to turn it on by. Claude
   is still asked, because its answers are also how past weeks are known.
 - **OpenRouter's credit comes from `hermes usage`**, as words, which are read
   strictly: any other wording gives no card (`TestCredit`). Check

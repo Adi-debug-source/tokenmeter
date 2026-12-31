@@ -673,13 +673,15 @@ class TestCredit(Subscriptions):
         self.assertEqual(self.asked(self.said("$1.00", None), "--limits")[1], 1)
 
     def test_a_credit_switched_off_can_always_be_switched_on(self):
-        """Never asked for, and with its last reading gone, it was in no list: nothing was left to switch it on by."""
+        """Never asked for, and with its last reading gone, it was in no list: nothing was left to switch it on by.
+        Then its row went, or changed its heading, as it was switched on and Hermes had nothing to give."""
         self.assertEqual(self.asked(self.said(), "--limits", "--no-credit"), ([], 0))
-        off = json.loads(cli("--summary-json", "--no-credit"))
-        self.assertEqual([(x["id"], x["kind"], x["left_out"]) for x in off["widget"]],
-                         [("host:openrouter", "credit", "Not asked for while this is off.")])
-        self.assertEqual(json.loads(cli("--summary-json"))["widget"], [])
-        self.assertNotIn("unasked", slurp(tm.LIMITS_CACHE) if os.path.exists(tm.LIMITS_CACHE) else "")
+        for flags in (["--no-credit"], []):
+            self.assertEqual([(x["id"], x["kind"], x["left_out"]) for x in json.loads(cli("--summary-json", *flags))["widget"]],
+                             [("host:openrouter", "credit", "Hermes Agent has no credit to show.")])
+        accounts = {"host:openrouter": {"reading": None, "who": "", "weeks": [], "home": ""}}
+        slots = {(self.now // tm.SLOT_SECONDS, "host:openrouter", "kimi-k3", "table"): 1.0}
+        self.assertEqual([x["kind"] for x in tm.widget_list(slots, accounts, self.now)], ["credit"])
 
     def test_a_damaged_saved_credit_costs_only_itself(self):
         self.asked(self.said(), "--limits")
