@@ -4005,7 +4005,7 @@ WHY_LEFT_OUT = {
     "copy": "May be a copy: nothing has been run from this folder.",
     "old": "Not read for over a month.",
     "none": "Cost only: nothing says how much is left.",
-    "credit": "Hermes Agent has no credit to show."}
+    "credit": "No credit read yet."}
 
 
 def _about(source: str, one: dict, card: dict) -> str:

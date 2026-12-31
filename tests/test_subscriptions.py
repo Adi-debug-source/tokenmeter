@@ -678,7 +678,7 @@ class TestCredit(Subscriptions):
         self.assertEqual(self.asked(self.said(), "--limits", "--no-credit"), ([], 0))
         for flags in (["--no-credit"], []):
             self.assertEqual([(x["id"], x["kind"], x["left_out"]) for x in json.loads(cli("--summary-json", *flags))["widget"]],
-                             [("host:openrouter", "credit", "Hermes Agent has no credit to show.")])
+                             [("host:openrouter", "credit", "No credit read yet.")])
         accounts = {"host:openrouter": {"reading": None, "who": "", "weeks": [], "home": ""}}
         slots = {(self.now // tm.SLOT_SECONDS, "host:openrouter", "kimi-k3", "table"): 1.0}
         self.assertEqual([x["kind"] for x in tm.widget_list(slots, accounts, self.now)], ["credit"])

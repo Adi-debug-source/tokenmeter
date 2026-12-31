@@ -658,8 +658,8 @@ final class PreferencesWindow: NSWindowController {
         beadsRow.arrangedSubviews.first?.setAccessibilityElement(false)
         stack.addArrangedSubview(beadsRow)
         stack.addArrangedSubview(caption("Drag the logos to any edge; right-click one to hide it. Every five minutes this asks "
-                                         + "Claude Code for your limits, using none, and Hermes Agent for OpenRouter\u{2019}s "
-                                         + "credit if that is on."))
+                                         + "Claude Code for your limits, using none, and Hermes Agent for OpenRouter, "
+                                         + "if on."))
         choices = ChoicesList(width: Self.textWidth) { [controller] in controller.choose($0, $1) }
         stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
         stack.addArrangedSubview(choices)
