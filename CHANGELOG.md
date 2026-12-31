@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.0, unreleased
+## 2.3.0, 31 December 2026
 
 - **You choose which plans have a logo at the screen's edge.** Preferences
   lists every plan, account and prepaid credit found on your Mac, each with
