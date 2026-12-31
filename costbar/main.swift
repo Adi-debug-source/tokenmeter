@@ -176,12 +176,12 @@ func loadSnapshot(plan: String, limits: Bool, credit: Bool) -> Snapshot {
         return snap
     }
     guard let root = (try? JSONSerialization.jsonObject(with: out)) as? [String: Any] else {
+        // One from before 2.3.0 refuses --no-credit. It would ask for the
+        // credit that is switched off, so it is left to ask for nothing.
+        if !credit { return loadSnapshot(plan: plan, limits: false, credit: true) }
         // An engine that refuses the price, an older one among them, must not
         // cost the menu its figures.
         if !plan.isEmpty { return loadSnapshot(plan: "", limits: limits, credit: credit) }
-        // One from before 2.3.0 refuses --no-credit. It would ask for the
-        // credit that is switched off, so it is left to ask for nothing.
-        if !credit { return loadSnapshot(plan: "", limits: false, credit: true) }
         snap.failed = "no readable output"
         return snap
     }
@@ -845,12 +845,12 @@ final class ChoicesList: NSStackView {
     /// found is nil until the engine has answered once; failed is why it has not.
     func show(_ found: [Subscription]?, _ choices: Choices, failed: String?) {
         let all = found ?? []
+        var held: String?
         // Made again only when they are not the same ones, so a refresh does
         // not take a switch from under the pointer or the keys.
         if laidOut != all.map({ $0.kind + $0.id }) {
             laidOut = all.map { $0.kind + $0.id }
-            let held = row.first { $0.value.isHeld }?.key
-            defer { if let held = held { row[held]?.hold() } }
+            held = row.first { $0.value.isHeld }?.key
             rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
             row = [:]
             for (kind, title) in Self.groups {
@@ -880,6 +880,11 @@ final class ChoicesList: NSStackView {
         // Cut through a row, so it is seen that there are more.
         let middles = rows.arrangedSubviews.map { rows.isFlipped ? $0.frame.midY : whole - $0.frame.midY }
         tall.constant = whole <= most ? whole : middles.last { $0 <= most } ?? most
+        if let held = held {
+            // In their places first, or it scrolls to where the row was.
+            window?.layoutIfNeeded()
+            row[held]?.hold()
+        }
     }
 }
 
