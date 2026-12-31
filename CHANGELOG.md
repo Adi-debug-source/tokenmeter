@@ -1,20 +1,6 @@
 # Changelog
 
-## 2.2.0, unreleased
-
-- **OpenRouter's credit is shown at the screen's edge** and in
-  `--subscriptions`: how much is left, in dollars as OpenRouter bills it, with
-  the last 7 days' API price by model below. Hermes Agent is asked for it, so
-  it needs Hermes set up with an OpenRouter key; the key is never read here.
-- A key can have a limit of its own, which is not the account's credit. The
-  credit is set against a total, with a ring, only where the two agree; a
-  tighter limit is given its own line; with no total the ring is broken.
-- `--summary-json` gains a `credit` key under `subscriptions`.
-- **It is a new request**, made by Hermes to OpenRouter with your key, at most
-  every five minutes and only while the logos are shown or `--subscriptions`
-  runs. `--offline` stops it.
-
-## 2.1.0, unreleased
+## 2.2.0, 31 December 2026
 
 - **Grok Build is counted.** The `grok` command's calls are read one by one
   from `~/.grok/logs/unified.jsonl` and priced at xAI's rates, the higher
@@ -43,10 +29,10 @@
   card round its logos, where the card used to hang off the tab by a join
   that pinched when the two were nearly the same height. The logos stay
   where they were, and the ones not open are dimmed.
-- **Only a plan whose limit can be read has a logo there**, and a place in
-  `--subscriptions`. OpenRouter, other hosts paid by the call and API-key use
-  have nothing left to show, so they are gone from both; their cost is in
-  every report as before.
+- **Only what can be read as left has a logo there**, and a place in
+  `--subscriptions`: a plan with a limit, or OpenRouter's credit. Other hosts
+  paid by the call and API-key use have nothing left to show, so they are gone
+  from both; their cost is in every report as before.
 - A plan keeps its logo for a month after its limit was last read, unless you
   sign out of it. When the
   limit has started again and nothing has been read since, the card says so
@@ -55,6 +41,17 @@
 - On the card, 1% used shows as a dot where it could not be seen, a long
   model name no longer runs into its percentage, and new figures arriving
   while the card opens no longer make it jump.
+- **OpenRouter's credit is shown at the screen's edge** and in
+  `--subscriptions`: how much is left, in dollars as OpenRouter bills it, with
+  the last 7 days' API price by model below. Hermes Agent is asked for it, so
+  it needs Hermes set up with an OpenRouter key; the key is never read here.
+- A key can have a limit of its own, which is not the account's credit. The
+  credit is set against a total, with a ring, only where the two agree; a
+  tighter limit is given its own line; with no total the ring is broken.
+- `--summary-json` gains a `credit` key under `subscriptions`.
+- **It is a new request**, made by Hermes to OpenRouter with your key, at most
+  every five minutes and only while the logos are shown or `--subscriptions`
+  runs. `--offline` stops it.
 - **Qwen 4 has a checked price table**: `qwen4-35b-a3b` and `qwen4-max`, at
   Alibaba's international rates. `qwen/qwen4-35b-a3b` on OpenRouter, Hermes
   Agent's calls included, was counted as $0 with a note to add a price; it is
