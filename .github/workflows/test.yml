@@ -16,7 +16,11 @@ concurrency:
 
 jobs:
   macos:
-    runs-on: macos-latest
+    # An Intel Mac: GitHub often has no Apple silicon one free, and the job
+    # then waits 15 minutes and fails without starting. Nothing here depends
+    # on the processor. GitHub drops Intel Macs in autumn 2027.
+    runs-on: macos-26-intel
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
