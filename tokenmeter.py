@@ -3990,10 +3990,23 @@ def credit_lines(credit: dict) -> list:
     return lines
 
 
+# Hosts with no price table of their own, by the ids OpenCode and Kilo Code use.
+HOST_NAMES = {"openrouter": "OpenRouter", "github-copilot": "GitHub Copilot", "moonshotai": "Moonshot AI",
+              "kimi-for-coding": "Kimi Code", "opencode": "OpenCode Zen", "amazon-bedrock": "Amazon Bedrock",
+              "google-vertex": "Google Vertex AI", "zai-coding-plan": "Z.ai Coding Plan"}
+
+
+def host_name(host: str) -> str:
+    """A host as a person writes it, or its id with a capital and no hyphens."""
+    name = HOST_NAMES.get(host) or display_name("provider", host)
+    return name if name != host else (host[:1].upper() + host[1:]).replace("-", " ")
+
+
+# True whether or not it has been switched on, so a row reads the same after.
 WHY_LEFT_OUT = {
-    "copy": "Nothing has been run from this folder, so it may be a copy. Switch it on if it is an account of its own.",
-    "old": "Not read for over a month. Switched on, it says how old it is.",
-    "none": "Nothing says how much is left. Switched on, it shows the cost only.",
+    "copy": "May be a copy: nothing has been run from this folder.",
+    "old": "Not read for over a month.",
+    "none": "Cost only: nothing says how much is left.",
     "off": "Not asked for while this is off."}
 
 
@@ -4090,7 +4103,7 @@ def widget_list(slots: dict, accounts: dict, now: float, every_week: bool = Fals
         card = {
             "id": key,
             "name": {claude_code.NAME: "Claude", codex.NAME: "Codex"}.get(source)
-            or {OPENROUTER: "OpenRouter"}.get(key) or display_name("provider", host),
+            or host_name(host),
             "logo": {claude_code.NAME: "claude", codex.NAME: "openai"}.get(source, host),
             "plan": printable(reading["plan"]), "home": one["home"], "account": one["home"].partition("-")[2],
             "asof": reading["asof"],

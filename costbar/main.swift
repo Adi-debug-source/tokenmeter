@@ -77,6 +77,8 @@ struct Snapshot {
     // table was checked, and any warning about how far to trust a number.
     var notes: [(level: String, text: String, attention: Bool)] = []
     var found: [Subscription] = []
+    /// From before 2.3.0, so it lists only what it would show.
+    var isOldEngine = false
     var failed: String?
 }
 
@@ -253,7 +255,7 @@ func loadSnapshot(plan: String, limits: Bool, credit: Bool) -> Snapshot {
                     ($0["attention"] as? Bool) ?? (level == "warn"))
         }
     }
-    // An engine from before 2.3.0 has only those it would show.
+    snap.isOldEngine = root["widget"] == nil
     snap.found = ((root["widget"] ?? root["subscriptions"]) as? [[String: Any]] ?? []).compactMap(Subscription.init)
     return snap
 }
@@ -655,10 +657,9 @@ final class PreferencesWindow: NSWindowController {
         let beadsRow = labelled("Show Plans at the Screen\u{2019}s Edge", beadsSwitch)
         beadsRow.arrangedSubviews.first?.setAccessibilityElement(false)
         stack.addArrangedSubview(beadsRow)
-        stack.addArrangedSubview(caption("A logo for each plan, with its limits and what its week would have cost. "
-                                         + "Drag them to any edge, or right-click one to hide it. While this is on, Claude Code is asked for your "
-                                         + "limits every five minutes, which uses none of them, and Hermes Agent, if "
-                                         + "you have it, for your OpenRouter credit."))
+        stack.addArrangedSubview(caption("Drag the logos to any edge; right-click one to hide it. Every five minutes this asks "
+                                         + "Claude Code for your limits, using none of them, and Hermes Agent for "
+                                         + "OpenRouter credit."))
         choices = ChoicesList(width: Self.textWidth) { [controller] in controller.choose($0, $1) }
         stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
         stack.addArrangedSubview(choices)
@@ -701,7 +702,7 @@ final class PreferencesWindow: NSWindowController {
         choices.isHidden = !controller.showBeads
         // Until the limits have been asked for once, the list would say of a
         // plan that nothing says how much is left.
-        choices.show(controller.hasAsked ? controller.found : nil, controller.choices, failed: snap.failed)
+        choices.show(controller.hasAsked ? controller.found : nil, controller.choices, failed: snap.failed, isOldEngine: snap.isOldEngine)
         window?.layoutIfNeeded()
         if window?.frame.height != was { keepOnScreen() }
         showPlan()
@@ -808,12 +809,13 @@ final class ChoicesList: NSStackView {
     private var tall: NSLayoutConstraint!
     private var row: [String: ChoiceRow] = [:]
     private var laidOut: [String] = []
-    private let said: NSTextField
+    private let said: NSTextField, only: NSTextField
 
     init(width: CGFloat, choose: @escaping (Subscription, Bool) -> Void) {
         self.choose = choose
         wide = width
         said = ChoiceRow.words("", small: true)
+        only = ChoiceRow.words("These switches change only the screen\u{2019}s edge. Every cost, report and saved record still counts them all.", small: true)
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
@@ -835,15 +837,15 @@ final class ChoicesList: NSStackView {
                                      rows.widthAnchor.constraint(equalToConstant: width),
                                      rows.topAnchor.constraint(equalTo: top.topAnchor),
                                      rows.leadingAnchor.constraint(equalTo: top.leadingAnchor),
-                                     said.widthAnchor.constraint(equalToConstant: width)])
-        addArrangedSubview(scroll)
-        addArrangedSubview(said)
+                                     said.widthAnchor.constraint(equalToConstant: width),
+                                     only.widthAnchor.constraint(equalToConstant: width)])
+        [said, scroll, only].forEach(addArrangedSubview)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// found is nil until the engine has answered once; failed is why it has not.
-    func show(_ found: [Subscription]?, _ choices: Choices, failed: String?) {
+    func show(_ found: [Subscription]?, _ choices: Choices, failed: String?, isOldEngine: Bool) {
         let all = found ?? []
         var held: String?
         // Made again only when they are not the same ones, so a refresh does
@@ -868,13 +870,14 @@ final class ChoicesList: NSStackView {
             }
         }
         for one in all { row[one.id]?.show(one, choices) }
-        let shown = all.contains { choices.shows($0.id, leftOut: $0.leftOut) }
-        let only = "This changes only what is at the screen\u{2019}s edge. Every cost, report and saved record still counts them all."
+        let shown = all.filter { choices.shows($0.id, leftOut: $0.leftOut) }.count
         said.stringValue = found == nil ? failed.map { "Your plans could not be read: \($0)." } ?? "Looking for your plans\u{2026}"
             : all.isEmpty ? "Nothing found yet. A plan is listed here once Claude Code, Codex, Grok or Hermes Agent has been used on this Mac."
-            : shown ? only : (all.contains { choices.saved[$0.id] == false } ? "Everything is switched off, so nothing is at the screen\u{2019}s edge. "
-                : "None of these is at the screen\u{2019}s edge until you switch it on. ") + only
+            : "\(all.count) found, \(shown == 0 ? "none" : "\(shown)") shown at the screen\u{2019}s edge."
+            + (isOldEngine ? " Tokenmeter\u{2019}s engine is older than this app, so the list may be short and the limits old. Install it again to put that right." : "")
+            + (failed == nil ? "" : " The last reading failed, so this may be out of date.")
         scroll.isHidden = all.isEmpty
+        only.isHidden = all.isEmpty
         rows.layoutSubtreeIfNeeded()
         let whole = rows.fittingSize.height, most = tallest
         // Cut through a row, so it is seen that there are more.
@@ -902,11 +905,6 @@ final class RowSwitch: NSSwitch {
 }
 
 final class ChoiceRow: NSBox {
-    private static let amber = NSColor(name: nil) {
-        $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 0.85, green: 0.72, blue: 0.40, alpha: 1)
-            : NSColor(srgbRed: 0.50, green: 0.33, blue: 0, alpha: 1)
-    }
-
     private let choose: (Subscription, Bool) -> Void
     private let name = ChoiceRow.words("", small: false), about = ChoiceRow.words("", small: true), why = ChoiceRow.words("", small: true)
     private let flip = RowSwitch(), logo = NSImageView()
@@ -980,8 +978,9 @@ final class ChoiceRow: NSBox {
         about.stringValue = [one.about, hasLevel ? "" : one.isPriced ? "\(money(one.total)) in the last 7 days" : "no price"]
             .filter { !$0.isEmpty }.joined(separator: " \u{00b7} ")
         let isUnasked = one.kind == "credit" && choices.saved[one.id] == false
-        why.stringValue = on ? "" : isUnasked ? "Not asked for while this is off." : one.leftOut
-        why.textColor = isUnasked ? .secondaryLabelColor : Self.amber
+        // Said on or off, so that no switch moves as it is pressed.
+        why.stringValue = one.kind != "credit" ? one.leftOut
+            : isUnasked ? "Not asked for while this is off." : "Asked for through Hermes Agent."
         why.isHidden = why.stringValue.isEmpty
         flip.state = on ? .on : .off
         flip.setAccessibilityLabel([one.name, one.plan, about.stringValue].filter { !$0.isEmpty }.joined(separator: " "))

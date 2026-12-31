@@ -5,7 +5,8 @@
 - **You choose which plans have a logo at the screen's edge.** Preferences
   lists every plan, account and prepaid credit found on your Mac, each with
   its folder, how much of it is used or left, and a switch. Right-click a logo
-  to hide it. If you change nothing, nothing changes.
+  to hide it, or use VoiceOver's actions on it. If you change nothing, nothing
+  changes.
 - **What was left out in silence is listed with its reason**, and can be
   switched on: a second Codex folder nothing has been run from, which may be a
   copy or an account not used yet; a plan not read for over a month, which

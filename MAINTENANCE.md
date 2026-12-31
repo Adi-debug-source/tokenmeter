@@ -777,6 +777,9 @@ on, which is what lets the engine start Claude Code.
   switched off and on again would stay long after it had ended; it is dropped
   once the engine no longer leaves that one out (`settle()`). An entry that is
   not a yes or a no is dropped alone.
+- **A row reads the same on and off**, so what it says has to be true both
+  ways (`WHY_LEFT_OUT`). A reason shown only while off made the window grow
+  under the pointer, and the switch just pressed moved.
 - **OpenRouter switched off is not asked for** (`--no-credit`), and is listed
   even with nothing read, or there would be no switch to turn it on by. Claude
   is still asked, because its answers are also how past weeks are known.

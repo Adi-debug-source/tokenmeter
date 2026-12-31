@@ -709,6 +709,11 @@ final class BeadsView: NSView {
                 + ["\(one.isPriced ? money(one.total) : "no price") at API rates \(one.followsReset ? "this week" : "in the last 7 days")"]
                 + one.notes).joined(separator: "; "))
             element.setAccessibilityFrameInParentSpace(bead.frame)
+            // What a right click does, for those who cannot make one.
+            element.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: Self.hiding(one)) { [weak self] in
+                self?.hide(one)
+                return true
+            }])
             return element
         })
     }
@@ -849,14 +854,17 @@ final class BeadsView: NSView {
 
     private func bead(at v: CGFloat) -> Int { max(0, min(subscriptions.count - 1, Int((v - run.lowerBound + 2) / Self.pitch))) }
 
+    private static func hiding(_ one: Subscription) -> String {
+        "Hide \(one.name)" + (one.account.isEmpty ? "" : " (\(one.account))")
+    }
+
     override func rightMouseDown(with event: NSEvent) {
-        let (u, v) = place.position(of: NSEvent.mouseLocation, in: area)
+        let (u, v) = place.position(of: panel.convertPoint(toScreen: event.locationInWindow), in: area)
         let isOnTab = u < Self.depth && tab.contains(v)
         guard drag == nil, isOnTab || isOpen, !subscriptions.isEmpty else { return }
         let one = subscriptions[isOnTab ? bead(at: v) : chosen]
         let menu = NSMenu()
-        let title = "Hide \(one.name)" + (one.account.isEmpty ? "" : " (\(one.account))")
-        for (title, action) in [(title, #selector(hideOne)), ("Choose What\u{2019}s Shown\u{2026}", #selector(chooseShown))] {
+        for (title, action) in [(Self.hiding(one), #selector(hideOne)), ("Choose What\u{2019}s Shown\u{2026}", #selector(chooseShown))] {
             let row = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             row.target = self
             row.representedObject = one

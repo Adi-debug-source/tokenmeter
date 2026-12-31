@@ -516,17 +516,19 @@ class TestTheWidgetsList(Subscriptions):
         self.assertEqual({k: x["kind"] for k, x in listed.items()}, {
             "claude-code": "plan", "codex": "plan", work: "plan", "host:xai": "plan", "host:moonshotai": "call"})
         self.assertEqual([k for k, x in listed.items() if not x["left_out"]], ["codex"])
-        self.assertIn("may be a copy", listed[work]["left_out"])
+        self.assertIn("May be a copy", listed[work]["left_out"])
         self.assertEqual(([x["percent"] for x in listed[work]["limits"]], listed[work]["week"]["total"]), ([3], 0))
         self.assertIn("over a month", listed["host:xai"]["left_out"])
         self.assertEqual((listed["host:xai"]["limits"], listed["host:xai"]["waiting"]),
                          ([], "Last read " + dt.datetime.fromtimestamp(old).strftime("%d %b %Y")))
         for key in ("claude-code", "host:moonshotai"):
             one = listed[key]
-            self.assertIn("cost only", one["left_out"])
+            self.assertIn("Cost only", one["left_out"])
             self.assertEqual((one["limits"], one["credit"], one["waiting"], one["as_of"], one["asof"], one["week"]["total"]),
                              ([], [], "", "", None, 2.0))
         self.assertEqual(listed["host:xai"]["about"], listed["host:xai"]["waiting"].replace("Last", "last"))
+        self.assertEqual([x["name"] for x in tm.widget_list(self.spent(*("host:" + h for h in ("github-copilot", "my-server", "moonshotai", "zai"))), {}, self.now)],
+                         ["GitHub Copilot", "Moonshot AI", "My server", "Z.ai"])
         # What --subscriptions says is what it was.
         plain, = tm.subscriptions(slots, accounts, self.now)
         self.assertEqual(plain, {k: v for k, v in listed["codex"].items() if k not in ("kind", "about", "left_out")})
