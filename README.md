@@ -26,7 +26,7 @@ On a subscription, a coding agent's usage is not billed per token, so you never 
 
 <table>
 <tr><td><b>Four ways to see it</b></td><td>A menu bar app that can also keep each plan's limits at the edge of the screen, a status line for Claude Code, a terminal report and an offline dashboard, all showing one engine's figures.</td></tr>
-<tr><td><b>Numbers you can check</b></td><td>Claude Code's figures match its own <code>total_cost_usd</code> to ten decimal places. 254 tests, most guarding a bug that was once real.</td></tr>
+<tr><td><b>Numbers you can check</b></td><td>Claude Code's figures match its own <code>total_cost_usd</code> to ten decimal places. 259 tests, most guarding a bug that was once real.</td></tr>
 <tr><td><b>Every rate from its maker</b></td><td>Eleven providers' price tables, each rate read from the provider's own page, dated, pinned by a test and compared with the live page daily.</td></tr>
 <tr><td><b>Yours alone</b></td><td>Standard-library Python and a small Swift app. No packages, no account, no telemetry.</td></tr>
 </table>
@@ -74,7 +74,7 @@ The running figure, always visible, refreshed every 90 seconds. Click it for tod
 - **What your plan is worth** sets this month's use at API rates against what you pay, once you type that in.
 - **A warning row** appears only when a figure needs attention.
 - **Where Today Went** splits the cost by cache writes, cache reads, output and input, then by model, harness or provider.
-- **Preferences** holds the currency, one of seven, and the switches.
+- **Preferences** holds the currency, one of seven, the switches, and which plans have a logo at the screen's edge.
 
 <br clear="right">
 
@@ -88,7 +88,9 @@ A small logo for each plan in use, on whichever edge you drag it to. The ring ro
 - **What this week would have cost at API rates**, by model, and what 1% of the week comes to.
 - **Every account**, each with a logo of its own.
 
-Only what can be read exactly has a logo: a plan's limit, or the credit left on OpenRouter, which [Hermes Agent](https://github.com/NousResearch/hermes-agent) is asked for. Any other provider paid by the call has nothing left to show, so its cost is in the menu, the dashboard and the reports instead.
+Only what can be read exactly has a logo to begin with: a plan's limit, or the credit left on OpenRouter, which [Hermes Agent](https://github.com/NousResearch/hermes-agent) is asked for. Any other provider paid by the call has nothing left to show, so its cost is in the menu, the dashboard and the reports instead.
+
+**You choose which are shown.** Preferences lists every plan, account and credit found on your Mac, each with a switch, and says why any is left out: a second Codex folder nothing has been run from, which may be a copy; a plan not read for a month; a provider with nothing left to read, which would show its cost only. Right-click a logo to hide it there and then. A choice changes only the logos, never a total, a report or the ledger.
 
 It is off until you switch it on in Preferences. While it is on, Claude Code is asked for your limits every five minutes, which uses none of them ([what that sends](#privacy)). Codex's limits come from its logs and have not yet been checked against a real one. Grok's come from its log too, so they are as old as the last time you ran `grok`, and the card says how old.
 
@@ -207,7 +209,7 @@ Tokenmeter runs on your Mac and reports to nobody.
 - **Writes:** its ledger of token counts, `~/.claude/cost-ledger.jsonl`, a few caches beside the engine, and the dashboard page you ask for. The ledger holds tokens, never prompts, replies or money.
 - **Sends:** nothing about you. It fetches public price lists, pricing pages and exchange rates; the one thing that ever names anything of yours is a lookup of an OpenAI model no table has, whose address carries the model's name. `--offline` or `TOKENMETER_OFFLINE=1` stops every request.
 - **Asks Claude Code**, only while your plans are shown at the screen's edge or when you run `--subscriptions`: it starts your own Claude Code with no prompt, and that asks Anthropic for your limits, signed in as you, as its `/usage` screen does. Tokenmeter never sees the login. The two switches above stop this as well.
-- **Asks Hermes Agent**, if you have it and at the same times: it runs `hermes usage --provider openrouter`, and Hermes asks OpenRouter for the credit left, with the key you gave Hermes. Tokenmeter never sees the key, and the same two switches stop it.
+- **Asks Hermes Agent**, if you have it and at the same times: it runs `hermes usage --provider openrouter`, and Hermes asks OpenRouter for the credit left, with the key you gave Hermes. Tokenmeter never sees the key, and the same two switches stop it. So does switching OpenRouter off in Preferences, for the logos.
 - **No account, no key, no telemetry.** There is nothing to sign in to.
 
 [SECURITY.md](SECURITY.md) says exactly which requests are made and how to report a vulnerability privately.

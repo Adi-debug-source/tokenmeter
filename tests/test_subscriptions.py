@@ -7,6 +7,8 @@ import json
 import os
 import shutil
 import stat
+import subprocess
+import sys
 import time
 import unittest
 import unittest.mock
@@ -489,6 +491,92 @@ class TestGrok(Subscriptions):
         self.assertEqual([x["name"] for x in self.found()[0]["limits"]], ["30 days"])
 
 
+class TestTheWidgetsList(Subscriptions):
+    """Everything the app's Preferences offers for the screen's edge ("widget" in --summary-json), and the
+    choices made there (Choices in costbar/beads.swift)."""
+
+    def one(self, age=30, home="", who="", week=12):
+        asof = self.now - age
+        return {"reading": week is not None and {"plan": "Plus", "asof": asof, "own_percent": None, "limits": [
+            {"name": "Week", "percent": week, "resets_at": asof + 3 * 86400, "span": WEEK}]} or None,
+                "who": who, "weeks": [], "home": home}
+
+    def spent(self, *keys, ago=60):
+        return {((self.now - ago) // tm.SLOT_SECONDS, key, "gpt-6-astra", "table"): 2.0 for key in keys}
+
+    def test_what_is_left_out_is_listed_with_its_reason_and_what_it_would_show(self):
+        """A second Codex account not used yet was taken for a copy and hidden, with nothing said. So were a plan
+        not read for a month and an account with no limit. Shown, none may look like a plan with 0% used."""
+        work, old = "codex:~/.codex-work", self.now - 40 * 86400
+        accounts = {"claude-code": self.one(week=None), "codex": self.one(), work: self.one(home="~/.codex-work", week=3),
+                    "host:xai": self.one(age=40 * 86400)}
+        slots = self.spent("claude-code", "codex", "host:moonshotai")
+        listed = {x["id"]: x for x in tm.widget_list(slots, accounts, self.now)}
+        self.assertEqual(list(listed), ["claude-code", "codex", work, "host:xai", "host:moonshotai"])
+        self.assertEqual({k: x["kind"] for k, x in listed.items()}, {
+            "claude-code": "plan", "codex": "plan", work: "plan", "host:xai": "plan", "host:moonshotai": "call"})
+        self.assertEqual([k for k, x in listed.items() if not x["left_out"]], ["codex"])
+        self.assertIn("may be a copy", listed[work]["left_out"])
+        self.assertEqual(([x["percent"] for x in listed[work]["limits"]], listed[work]["week"]["total"]), ([3], 0))
+        self.assertIn("over a month", listed["host:xai"]["left_out"])
+        self.assertEqual((listed["host:xai"]["limits"], listed["host:xai"]["waiting"]),
+                         ([], "Last read " + dt.datetime.fromtimestamp(old).strftime("%d %b %Y")))
+        for key in ("claude-code", "host:moonshotai"):
+            one = listed[key]
+            self.assertIn("cost only", one["left_out"])
+            self.assertEqual((one["limits"], one["credit"], one["waiting"], one["as_of"], one["asof"], one["week"]["total"]),
+                             ([], [], "", "", None, 2.0))
+        self.assertEqual(listed["host:xai"]["about"], listed["host:xai"]["waiting"].replace("Last", "last"))
+        # What --subscriptions says is what it was.
+        plain, = tm.subscriptions(slots, accounts, self.now)
+        self.assertEqual(plain, {k: v for k, v in listed["codex"].items() if k not in ("kind", "about", "left_out")})
+
+    def test_what_has_nothing_to_show_is_not_listed(self):
+        """A provider last used in spring, or a folder never used, would fill the list with rows of $0.00."""
+        self.assertEqual(tm.widget_list(self.spent("host:moonshotai", "", ago=40 * 86400), {"claude-code": self.one(week=None)}, self.now), [])
+        self.assertEqual(tm.widget_list(self.spent(""), {}, self.now), [])  # on no known bill
+
+    def test_two_accounts_of_one_kind_are_told_apart(self):
+        home = {"HOME": self.tmp}
+        with unittest.mock.patch.dict(os.environ, home):
+            del os.environ["CLAUDE_CONFIG_DIR"]
+            both = tm.widget_list({}, {"claude-code": self.one(who="a"), "claude-code:~/.claude-work": self.one(
+                home="~/.claude-work", who="b", week=61)}, self.now)
+        self.assertEqual([x["about"] for x in both], ["~/.claude \u00b7 week 12% used", "~/.claude-work \u00b7 week 61% used"])
+
+    def test_the_apps_choices(self):
+        """A choice must outlive an account that goes and comes back, one damaged entry must cost only itself, and
+        a plan switched off and on again must not be kept on for good once it is no longer read."""
+        swiftc = sys.platform == "darwin" and shutil.which("swiftc")
+        if not swiftc:
+            self.skipTest("not a Mac with a Swift compiler")
+        source = slurp(os.path.join(os.path.dirname(FIXTURES), "..", "costbar", "beads.swift"), encoding="utf-8")
+        start = source.index("struct Choices")
+        main = os.path.join(self.tmp, "main.swift")
+        with open(main, "w", encoding="utf-8") as f:
+            f.write("import Foundation\n" + source[start:source.index("\n}\n", start) + 3] + """
+func read(_ s: String) -> Any? { try? JSONSerialization.jsonObject(with: Data(s.utf8), options: .fragmentsAllowed) }
+func say(_ c: Choices, _ ids: [(String, String)]) { print(ids.map { c.shows($0.0, leftOut: $0.1) ? "1" : "0" }.joined()) }
+let both = [("new", ""), ("copy", "why")]
+say(Choices(nil), both)
+say(Choices(read("[1, 2]")), both)
+say(Choices(read(#"{"new": "x", "copy": true, "gone": false}"#)), both)
+var c = Choices(read(#"{"odd": [], "gone": false}"#))
+c.choose("new", false, leftOut: ""); c.choose("copy", true, leftOut: "why")
+say(c, both + [("gone", "")])
+let again = Choices(try! JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: c.saved)))
+say(again, both + [("gone", "")])
+c.choose("new", true, leftOut: "")
+say(c, both + [("new", "not read for a month")])
+c.choose("copy", false, leftOut: "why")
+say(c, both + [("copy", "")])
+""")
+        out = os.path.join(self.tmp, "choices")
+        subprocess.run([swiftc, "-Onone", "-o", out, main], check=True, capture_output=True)
+        said = subprocess.run([out], check=True, capture_output=True, encoding="utf-8").stdout.split()
+        self.assertEqual(said, ["10", "10", "11", "010", "010", "110", "100"])
+
+
 class TestCredit(Subscriptions):
     """What is left on OpenRouter, as Hermes Agent 1.0.6 answers for it, with invented figures."""
 
@@ -563,6 +651,20 @@ class TestCredit(Subscriptions):
         self.assertEqual(self.asked("", "--limits")[1], 1)
         self.now += tm.LIMITS_TTL  # a key taken away was asked for every five minutes for good
         self.assertEqual(self.asked("", "--limits")[1], 0)
+
+    def test_a_credit_switched_off_is_not_asked_for(self):
+        """Hidden at the screen's edge, it was still asked for with the user's own key every five minutes. The
+        choice is the widget's alone, so every other figure stays what it was."""
+        self.write("a.jsonl", self.call("m1", 60))
+        self.asked(self.said(), "--limits")
+        self.now += 3 * tm.LIMITS_TTL
+        self.assertEqual(self.asked(self.said("$1.00", None), "--limits", "--no-credit")[1], 0)
+        tm.ONLINE_LOOKUP[0] = False
+        off, on = (json.loads(cli("--summary-json", *flags)) for flags in (["--no-credit"], []))
+        self.assertEqual({**off, "generated": ""}, {**on, "generated": ""})
+        one, = [x for x in off["widget"] if x["kind"] == "credit"]
+        self.assertTrue(one["about"].startswith("$7.50 of $20.00 left, as of "), one["about"])
+        self.assertEqual(self.asked(self.said("$1.00", None), "--limits")[1], 1)
 
     def test_a_damaged_saved_credit_costs_only_itself(self):
         self.asked(self.said(), "--limits")

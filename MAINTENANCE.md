@@ -739,7 +739,8 @@ else is on the dashboard. The rows are copied from Bytemeter's
   submenu cannot take Command-comma, and the app has only one: a second
   opening brings it forward. It is modelled on Bytemeter's
   `PreferencesWindow.swift` and holds Currency, with the rates line, Monthly
-  Plan, Show Tokens and Show Plans at the Screen's Edge. Escape and Command-W close it, since the app has no menu bar of
+  Plan, Show Tokens, Show Plans at the Screen's Edge and, while that is on,
+  the list of what is shown there (`ChoicesList`). Escape and Command-W close it, since the app has no menu bar of
   its own to carry Close. Currency and Show Tokens are saved under the keys they
   always had, `currency` and `showTokens`, and a change calls `render()`, which
   redraws the menu bar's figure and rebuilds the menu at once.
@@ -762,8 +763,21 @@ on, which is what lets the engine start Claude Code.
   one path into another, Core Animation moves each corner straight to its new
   place, and the rounding is lost on the way.
 - **A bead is a plan whose limit has been read in the last month**
-  (`PLAN_KEPT` in `tokenmeter.py`), or OpenRouter while its credit has been;
-  never another host paid by the call.
+  (`PLAN_KEPT` in `tokenmeter.py`), or OpenRouter while its credit has been,
+  unless the user has chosen otherwise.
+- **The user chooses, because the rule is a guess.** Nothing readable says
+  whether a second Codex folder is a copy or an account not used yet, and any
+  rule hides a real one or shows a plan twice. So `widget_list()` lists
+  everything it finds, as `widget` in `--summary-json`, with `left_out` saying
+  why one is not shown until it is chosen. What is chosen is never counted
+  with: `subscriptions()` and every total are what they were.
+- **Only a choice is saved** (`Choices`, under `beadsChosen`), by the bead's
+  id, which is the tool and its folder: a renamed folder is a new one. Off is
+  always kept. On is kept only where the engine leaves one out, or a plan
+  switched off and on again would stay long after it had ended. An entry that
+  is not a yes or a no is dropped alone.
+- **OpenRouter switched off is not asked for** (`--no-credit`). Claude still
+  is, because its answers are also how past weeks are known.
 - **OpenRouter's credit comes from `hermes usage`**, as words, which are read
   strictly: any other wording gives no card (`TestCredit`). Check
   `--subscriptions` after a Hermes update. The 'API key quota' in it is a cap
@@ -796,11 +810,16 @@ on, which is what lets the engine start Claude Code.
   undocumented too. `grok usage --json` would give it without waiting for a
   run, but only through Grok's background service, which the standard build
   (1.0.122) does not have.
-- **To try a change**, build `costbar/costbar`, make the demo for the present
+- **To try a change**, build it, make the demo for the present
   minute and, in a subshell that has sourced its `env.sh`, run it with
   `TOKENMETER_ENGINE` set to this repository's `tokenmeter.py`:
-  `costbar/costbar -showBeads YES -currency USD`. A drag is saved, under the
-  name `costbar`, not the installed app's; `defaults delete costbar` clears it.
+  `tokenmeter-trial -showBeads YES -currency USD`. Build it to a folder of its
+  own, `swiftc -o /tmp/trial/tokenmeter-trial costbar/main.swift
+  costbar/beads.swift -framework AppKit`: beside `costbar/Info.plist` it takes
+  the installed app's name, and a drag or a choice is saved over the user's own.
+  Elsewhere they are kept under `tokenmeter-trial`, which `defaults delete
+  tokenmeter-trial` clears. `--open-preferences` opens that window behind the
+  others, for a picture.
   Try it with the pointer: opening, sliding along the logos, slipping off and
   back, and a drag to each edge.
 

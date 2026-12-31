@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.3.0, unreleased
+
+- **You choose which plans have a logo at the screen's edge.** Preferences
+  lists every plan, account and prepaid credit found on your Mac, each with
+  its folder, how much of it is used or left, and a switch. Right-click a logo
+  to hide it. If you change nothing, nothing changes.
+- **What was left out in silence is listed with its reason**, and can be
+  switched on: a second Codex folder nothing has been run from, which may be a
+  copy or an account not used yet; a plan not read for over a month, which
+  then says when it last was; and a provider with nothing left to read, which
+  shows its cost of the last 7 days and a broken ring.
+- A choice changes only the logos. Every total, every report, `--subscriptions`
+  and the ledger are as they were.
+- **OpenRouter switched off is no longer asked for.** Hermes Agent was started
+  for it every five minutes while the logos were shown.
+- Choices are kept with the app's other settings on your Mac, by folder and
+  never by account name. They outlast an update and an account that goes away
+  and comes back.
+- `--summary-json` gains `widget`, everything found, beside `subscriptions`.
+
 ## 2.2.0, 31 December 2026
 
 - **Grok Build is counted.** The `grok` command's calls are read one by one

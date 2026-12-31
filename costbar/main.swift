@@ -76,7 +76,7 @@ struct Snapshot {
     // What the engine says must be shown beside the figures: when each price
     // table was checked, and any warning about how far to trust a number.
     var notes: [(level: String, text: String, attention: Bool)] = []
-    var subscriptions: [Subscription] = []
+    var found: [Subscription] = []
     var failed: String?
 }
 
@@ -143,7 +143,7 @@ func cachingDearer(_ withoutCache: Double, _ withCache: Double) -> Bool {
     withCache - withoutCache > 1e-9 * max(withCache, withoutCache)
 }
 
-func loadSnapshot(plan: String, limits: Bool) -> Snapshot {
+func loadSnapshot(plan: String, limits: Bool, credit: Bool) -> Snapshot {
     var snap = Snapshot()
 
     guard FileManager.default.fileExists(atPath: engine) else {
@@ -154,7 +154,7 @@ func loadSnapshot(plan: String, limits: Bool) -> Snapshot {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
     task.arguments = [engine, "--summary-json"] + (plan.isEmpty ? [] : ["--plan", plan])
-        + (limits ? ["--limits"] : [])
+        + (limits ? ["--limits"] : []) + (credit ? [] : ["--no-credit"])
     let pipe = Pipe()
     task.standardOutput = pipe
     // Not a Pipe, which nobody reads: one left unread holds the engine up for
@@ -178,7 +178,7 @@ func loadSnapshot(plan: String, limits: Bool) -> Snapshot {
     guard let root = (try? JSONSerialization.jsonObject(with: out)) as? [String: Any] else {
         // An engine that refuses the price, an older one among them, must not
         // cost the menu its figures.
-        if !plan.isEmpty { return loadSnapshot(plan: "", limits: limits) }
+        if !plan.isEmpty { return loadSnapshot(plan: "", limits: limits, credit: credit) }
         snap.failed = "no readable output"
         return snap
     }
@@ -250,7 +250,8 @@ func loadSnapshot(plan: String, limits: Bool) -> Snapshot {
                     ($0["attention"] as? Bool) ?? (level == "warn"))
         }
     }
-    snap.subscriptions = (root["subscriptions"] as? [[String: Any]] ?? []).compactMap(Subscription.init)
+    // An engine from before 2.3.0 has only those it would show.
+    snap.found = ((root["widget"] ?? root["subscriptions"]) as? [[String: Any]] ?? []).compactMap(Subscription.init)
     return snap
 }
 
@@ -567,6 +568,7 @@ final class PreferencesWindow: NSWindowController {
     private var ratesNote: NSTextField!
     private var tokensSwitch: NSSwitch!
     private var beadsSwitch: NSSwitch!
+    private var choices: ChoicesList!
     private var planField: NSTextField!
     private var planCode: NSTextField!
 
@@ -651,9 +653,12 @@ final class PreferencesWindow: NSWindowController {
         beadsRow.arrangedSubviews.first?.setAccessibilityElement(false)
         stack.addArrangedSubview(beadsRow)
         stack.addArrangedSubview(caption("A logo for each plan, with its limits and what its week would have cost. "
-                                         + "Drag them to any edge. While this is on, Claude Code is asked for your "
+                                         + "Drag them to any edge, or right-click one to hide it. While this is on, Claude Code is asked for your "
                                          + "limits every five minutes, which uses none of them, and Hermes Agent, if "
                                          + "you have it, for your OpenRouter credit."))
+        choices = ChoicesList(width: Self.textWidth) { [controller] in controller.choose($0, $1) }
+        stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(choices)
 
         guard let window = window, let content = window.contentView else { return }
         content.addSubview(stack)
@@ -689,6 +694,8 @@ final class PreferencesWindow: NSWindowController {
         }
         tokensSwitch.state = controller.showTokens ? .on : .off
         beadsSwitch.state = controller.showBeads ? .on : .off
+        choices.isHidden = !controller.showBeads
+        choices.show(controller.found, controller.choices, failed: snap.failed)
         showPlan()
     }
 
@@ -768,6 +775,182 @@ final class PreferencesWindow: NSWindowController {
     @objc private func switchBeads() { controller.chooseBeads(beadsSwitch.state == .on) }
 }
 
+/// Every plan, account and credit the engine found, each with a switch for its
+/// logo at the screen's edge. The engine says what each is and why it leaves
+/// one out; the only words added here are for what the switches do.
+final class ChoicesList: NSStackView {
+    private static let groups = [("plan", "Plans"), ("credit", "Prepaid Credit"), ("call", "Paid by the Call")]
+    /// Past this it scrolls, so the window still fits a small screen: the rest
+    /// of it is about 540 points.
+    private var tallest: CGFloat {
+        min(280, max(120, ((window?.screen ?? NSScreen.main)?.visibleFrame.height ?? 0) - 540))
+    }
+
+    private let choose: (Subscription, Bool) -> Void
+    private let wide: CGFloat
+    private let scroll = NSScrollView(), rows = NSStackView()
+    private var tall: NSLayoutConstraint!
+    private var row: [String: ChoiceRow] = [:]
+    private var laidOut: [String] = []
+    private let said: NSTextField
+
+    init(width: CGFloat, choose: @escaping (Subscription, Bool) -> Void) {
+        self.choose = choose
+        wide = width
+        said = ChoiceRow.words("", small: true)
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 10
+        rows.orientation = .vertical
+        rows.alignment = .leading
+        rows.spacing = 6
+        rows.translatesAutoresizingMaskIntoConstraints = false
+        let top = FlippedClipView()
+        top.drawsBackground = false
+        scroll.contentView = top
+        scroll.documentView = rows
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        tall = scroll.heightAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([tall, scroll.widthAnchor.constraint(equalToConstant: width),
+                                     rows.widthAnchor.constraint(equalToConstant: width),
+                                     rows.topAnchor.constraint(equalTo: top.topAnchor),
+                                     rows.leadingAnchor.constraint(equalTo: top.leadingAnchor),
+                                     said.widthAnchor.constraint(equalToConstant: width)])
+        addArrangedSubview(scroll)
+        addArrangedSubview(said)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// found is nil until the engine has answered once; failed is why it has not.
+    func show(_ found: [Subscription]?, _ choices: Choices, failed: String?) {
+        let all = found ?? []
+        // Made again only when they are not the same ones, so a refresh does
+        // not take a switch from under the pointer or the keys.
+        if laidOut != all.map({ $0.kind + $0.id }) {
+            laidOut = all.map { $0.kind + $0.id }
+            rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            row = [:]
+            for (kind, title) in Self.groups {
+                let mine = all.filter { $0.kind == kind }
+                guard !mine.isEmpty else { continue }
+                let heading = ChoiceRow.words(title, small: true)
+                heading.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+                if let last = rows.arrangedSubviews.last { rows.setCustomSpacing(12, after: last) }
+                rows.addArrangedSubview(heading)
+                for one in mine {
+                    let view = ChoiceRow(width: wide, choose: choose)
+                    row[one.id] = view
+                    rows.addArrangedSubview(view)
+                }
+            }
+        }
+        for one in all { row[one.id]?.show(one, choices) }
+        let shown = all.contains { choices.shows($0.id, leftOut: $0.leftOut) }
+        let only = "This changes only what is at the screen\u{2019}s edge. Every cost, report and saved record still counts them all."
+        said.stringValue = found == nil ? failed.map { "Your plans could not be read: \($0)." } ?? "Looking for your plans\u{2026}"
+            : all.isEmpty ? "Nothing found yet. A plan is listed here once Claude Code, Codex, Grok or Hermes Agent has been used on this Mac."
+            : shown ? only : "Everything is switched off, so nothing is at the screen\u{2019}s edge. " + only
+        scroll.isHidden = all.isEmpty
+        rows.layoutSubtreeIfNeeded()
+        let whole = rows.fittingSize.height, most = tallest
+        // Cut through a row, so it is seen that there are more.
+        let middles = rows.arrangedSubviews.map { rows.isFlipped ? $0.frame.midY : whole - $0.frame.midY }
+        tall.constant = whole <= most ? whole : middles.last { $0 <= most } ?? most
+    }
+}
+
+final class FlippedClipView: NSClipView {
+    override var isFlipped: Bool { true }
+}
+
+final class ChoiceRow: NSBox {
+    private static let amber = NSColor(name: nil) {
+        $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 0.85, green: 0.72, blue: 0.40, alpha: 1)
+            : NSColor(srgbRed: 0.50, green: 0.33, blue: 0, alpha: 1)
+    }
+
+    private let choose: (Subscription, Bool) -> Void
+    private let name = ChoiceRow.words("", small: false), about = ChoiceRow.words("", small: true), why = ChoiceRow.words("", small: true)
+    private let flip = NSSwitch()
+    private var one: Subscription?
+
+    static func words(_ text: String, small: Bool) -> NSTextField {
+        let field = NSTextField(wrappingLabelWithString: text)
+        field.isSelectable = false
+        if small {
+            field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            field.textColor = .secondaryLabelColor
+        }
+        return field
+    }
+
+    init(width: CGFloat, choose: @escaping (Subscription, Bool) -> Void) {
+        self.choose = choose
+        super.init(frame: .zero)
+        boxType = .custom
+        borderWidth = 0
+        cornerRadius = 8
+        fillColor = NSColor(name: nil) {
+            NSColor(white: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 1 : 0, alpha: 0.06)
+        }
+        contentViewMargins = .zero
+        translatesAutoresizingMaskIntoConstraints = false
+        flip.controlSize = .small
+        flip.target = self
+        flip.action = #selector(flipped)
+        let text = NSStackView(views: [name, about, why])
+        text.orientation = .vertical
+        text.alignment = .leading
+        text.spacing = 2
+        for view in [text, flip] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            contentView!.addSubview(view)
+        }
+        let room = contentView!
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: width),
+            text.leadingAnchor.constraint(equalTo: room.leadingAnchor, constant: 11),
+            text.topAnchor.constraint(equalTo: room.topAnchor, constant: 7),
+            text.bottomAnchor.constraint(equalTo: room.bottomAnchor, constant: -7),
+            text.widthAnchor.constraint(equalToConstant: width - 70),
+            flip.trailingAnchor.constraint(equalTo: room.trailingAnchor, constant: -11),
+            flip.centerYAnchor.constraint(equalTo: room.centerYAnchor)])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(_ one: Subscription, _ choices: Choices) {
+        self.one = one
+        let on = choices.shows(one.id, leftOut: one.leftOut)
+        let title = NSMutableAttributedString(string: one.name, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold), .foregroundColor: NSColor.labelColor])
+        if !one.plan.isEmpty {
+            title.append(NSAttributedString(string: " " + one.plan, attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.secondaryLabelColor]))
+        }
+        name.attributedStringValue = title
+        let hasLevel = !(one.limits.isEmpty && one.credit.isEmpty && one.waiting.isEmpty)
+        about.stringValue = [one.about, hasLevel ? "" : one.isPriced ? "\(money(one.total)) in the last 7 days" : "no price"]
+            .filter { !$0.isEmpty }.joined(separator: " \u{00b7} ")
+        let isUnasked = one.kind == "credit" && choices.saved[one.id] == false
+        why.stringValue = on ? "" : isUnasked ? "Not asked for while this is off." : one.leftOut
+        why.textColor = isUnasked ? .secondaryLabelColor : Self.amber
+        why.isHidden = why.stringValue.isEmpty
+        flip.state = on ? .on : .off
+        flip.setAccessibilityLabel([one.name, one.plan, about.stringValue].filter { !$0.isEmpty }.joined(separator: " "))
+        flip.setAccessibilityHelp(why.stringValue)
+    }
+
+    @objc private func flipped() {
+        if let one = one { choose(one, flip.state == .on) }
+    }
+}
+
 // The app has no menu bar of its own to carry Close, so the window answers
 // Escape and Command-W itself.
 final class PreferencesPanel: NSWindow {
@@ -803,6 +986,16 @@ final class Controller: NSObject, NSApplicationDelegate {
     var beadToOpen = CommandLine.arguments.firstIndex(of: "--open-bead")
         .flatMap { Int(CommandLine.arguments.dropFirst($0 + 1).first ?? "") }
 
+    // --open-preferences does the same for that window, behind every other and
+    // without coming to the front.
+    var preferencesToOpen = CommandLine.arguments.contains("--open-preferences")
+
+    /// What the engine last found; nil before it has answered. A failed read
+    /// leaves it be, or the list would say that nothing was found.
+    var found: [Subscription]?
+
+    var choices: Choices { Choices(UserDefaults.standard.object(forKey: Choices.key)) }
+
     var mode: String {
         get { UserDefaults.standard.string(forKey: "mode") ?? "today" }
         set { UserDefaults.standard.set(newValue, forKey: "mode") }
@@ -835,6 +1028,8 @@ final class Controller: NSObject, NSApplicationDelegate {
         item.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         item.button?.title = "  ···"
         item.menu = NSMenu()
+        beads.hide = { [weak self] in self?.choose($0, false) }
+        beads.openList = { [weak self] in self?.openPreferences() }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: refreshSeconds, repeats: true) { [weak self] _ in
             self?.refresh()
@@ -844,15 +1039,17 @@ final class Controller: NSObject, NSApplicationDelegate {
     func refresh() {
         if busy { return }
         busy = true
-        let plan = planPrice, limits = showBeads
+        let plan = planPrice, limits = showBeads, credit = choices.saved["host:openrouter"] != false
         DispatchQueue.global(qos: .utility).async {
-            let s = loadSnapshot(plan: plan, limits: limits)
+            let s = loadSnapshot(plan: plan, limits: limits, credit: credit)
             DispatchQueue.main.async {
                 self.snap = s
+                if s.failed == nil { self.found = s.found }
                 self.busy = false
                 self.render()
                 // Changed while this one was running: asked again at once.
-                if plan != planPrice || limits != self.showBeads { self.refresh() }
+                if plan != planPrice || limits != self.showBeads
+                    || credit != (self.choices.saved["host:openrouter"] != false) { self.refresh() }
             }
         }
     }
@@ -894,8 +1091,15 @@ final class Controller: NSObject, NSApplicationDelegate {
         buildMenu()
         preferences?.refresh(snap)
         // After a failed read the last figures stay, as they are dated.
-        if !showBeads { beads.show([]) } else if snap.failed == nil { beads.show(snap.subscriptions) }
-        if let bead = beadToOpen, !snap.subscriptions.isEmpty {
+        let chosen = choices
+        beads.show(showBeads ? (found ?? []).filter { chosen.shows($0.id, leftOut: $0.leftOut) } : [])
+        if preferencesToOpen {
+            preferencesToOpen = false
+            preferences = PreferencesWindow(controller: self)
+            preferences?.refresh(snap)
+            preferences?.window?.orderBack(nil)
+        }
+        if let bead = beadToOpen, found?.isEmpty == false {
             beadToOpen = nil
             beads.open(bead)
         }
@@ -1145,6 +1349,15 @@ final class Controller: NSObject, NSApplicationDelegate {
         showBeads = on
         render()
         if on { refresh() }
+    }
+
+    // From the Preferences window, or the menu of a logo.
+    func choose(_ one: Subscription, _ on: Bool) {
+        var chosen = choices
+        chosen.choose(one.id, on, leftOut: one.leftOut)
+        UserDefaults.standard.set(chosen.saved, forKey: Choices.key)
+        render()
+        if one.kind == "credit" { refresh() }
     }
 
     @objc func openPreferences() {

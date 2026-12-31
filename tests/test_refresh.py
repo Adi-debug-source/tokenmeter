@@ -57,9 +57,17 @@ class Refreshes(Base):
         else:
             self.assertEqual(got, want, at)
 
+    def refreshed_as_counted(self):
+        """refresh(), held to the full count at the same moment: the last 7
+        days of a host paid by the call end now."""
+        now = time.time()
+        with unittest.mock.patch.object(tm.time, "time", lambda: now):
+            got = self.refresh()
+            self.same(got[0], self.full_count())
+        return got
+
     def check(self, counted_again):
-        got, full = self.refresh()
-        self.same(got, self.full_count())
+        got, full = self.refreshed_as_counted()
         # An all-time report reads the same saved tally. --json rounds to six
         # places, so the last digits of a float can move the sixth by one.
         report = lambda: json.loads(cli("--json", "--sessions", "--by", "day"))
@@ -260,9 +268,7 @@ class TestSettledTally(Refreshes):
             elif path != self.live:
                 os.remove(path)
             with self.subTest(step=step):
-                got, again = self.refresh()
-                full += again
-                self.same(got, self.full_count())
+                full += self.refreshed_as_counted()[1]
         self.assertLess(full, steps * 0.7)
 
 

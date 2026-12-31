@@ -23,7 +23,8 @@ At the same times, and stopped by the same two switches, it runs `hermes usage
 --provider openrouter --json` if Hermes Agent is on the Mac and has been used.
 Hermes asks OpenRouter for the credit left, with the key it holds. Tokenmeter
 reads only the amounts it prints, keeps the last of them beside the engine,
-and never opens Hermes's settings or its keys.
+and never opens Hermes's settings or its keys. With OpenRouter switched
+off in the app's Preferences, only `--subscriptions` runs it.
 
 ## Reporting a vulnerability
 
