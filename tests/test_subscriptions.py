@@ -544,6 +544,10 @@ class TestTheWidgetsList(Subscriptions):
             del os.environ["CLAUDE_CONFIG_DIR"]
             both = tm.widget_list({}, {"claude-code": self.one(who="a"), "claude-code:~/.claude-work": self.one(
                 home="~/.claude-work", who="b", week=61)}, self.now)
+        with unittest.mock.patch.dict(os.environ, {**home, "CLAUDE_CONFIG_DIR": os.path.join(self.tmp, "cc")}):
+            one, = tm.widget_list({}, {"claude-code": self.one()}, self.now)
+        # A picture of the list must not show the user's name.
+        self.assertEqual(one["about"], "~/cc \u00b7 week 12% used")
         self.assertEqual([x["about"] for x in both], ["~/.claude \u00b7 week 12% used", "~/.claude-work \u00b7 week 61% used"])
 
     def test_the_apps_choices(self):

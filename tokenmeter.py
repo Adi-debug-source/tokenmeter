@@ -4016,9 +4016,12 @@ def _about(source: str, one: dict, card: dict) -> str:
                     codex.NAME: ("CODEX_HOME", "~/.codex")}.get(source, ("", ""))
     limit = next((x for x in card["limits"] if x["name"] == "Week"), next(iter(card["limits"]), None))
     level = f"{limit['name'].replace('Week', 'week')} {limit['percent']}% used" if limit else card["waiting"].replace("L", "l", 1)
+    folder, user = one["home"] or os.environ.get(env) or default, os.path.expanduser("~")
+    if folder.startswith(os.path.join(user, "")):
+        folder = "~" + folder[len(user):]
     if card["credit"]:
         level = card["credit"][-1]["text"] + (f", as of {card['as_of']}" if card["as_of"] else "")
-    return " \u00b7 ".join(filter(None, [printable(one["home"] or os.environ.get(env) or default), level]))
+    return " \u00b7 ".join(filter(None, [printable(folder), level]))
 
 
 def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = False) -> list:
