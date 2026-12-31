@@ -15,6 +15,12 @@ desktop app.
 
 Codex: its sessions carry rate_limits on their token_count lines
 (adapters/codex.py). Unverified, as that reader is.
+
+Grok: the grok command writes its plan's limit to the log its reader reads
+(adapters/grok_build.py) each time it fetches it, with the week it is of.
+What it says is as old as grok's last run: use of the plan elsewhere since,
+as in Hermes Agent, is in xAI's figure and not in this one. The line is
+undocumented (1.0.122, 30 December 2026), so one of another shape is left out.
 """
 
 from __future__ import annotations
@@ -41,9 +47,12 @@ CLAUDE_ASK = ["-p", "--input-format", "stream-json", "--output-format", "stream-
 
 def _number(v):
     """v when it is a finite number from 0 up, else None."""
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v < math.inf:
         return None
-    return float(v)
+    try:
+        return float(v)
+    except OverflowError:  # a whole number too long for one
+        return None
 
 
 def moment(v):
@@ -199,6 +208,10 @@ def claude_asked(home: str = "", now: float = 0.0) -> dict | None:
     return None
 
 
+def _window_name(minutes: float) -> str:
+    return "Week" if minutes == 10080 else f"{minutes / 60:g}h" if minutes < 1440 else f"{minutes / 1440:g} days"
+
+
 def codex_logged(roots: list) -> dict | None:
     """The limits on the newest token_count line that carries any, from the
     three sessions last written to under these folders."""
@@ -232,9 +245,43 @@ def _codex_reading(line: str) -> dict | None:
             percent, minutes = _number(window.get("used_percent")), _number(window.get("window_minutes"))
             if percent is None or not minutes:
                 continue
-            name = "Week" if minutes == 10080 else f"{minutes / 60:g}h" if minutes < 1440 else f"{minutes / 1440:g} days"
-            limits.append(_limit(name, percent, _number(window.get("resets_at")), minutes * 60))
+            limits.append(_limit(_window_name(minutes), percent, _number(window.get("resets_at")), minutes * 60))
         plan = _plan(rates.get("plan_type"))
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
     return {"plan": plan, "asof": asof, "limits": limits, "own_percent": None} if limits else None
+
+
+GROK_LINE = "billing: fetched credits config"
+
+
+def grok_logged(paths: list) -> list:
+    """The newest reading of each period in Grok's logs, the newest last."""
+    newest: dict = {}
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    reading = _grok_reading(line) if GROK_LINE in line else None
+                    if reading:
+                        end = round(reading["limits"][0]["resets_at"] / 3600)
+                        newest[end] = max(newest.get(end, reading), reading, key=lambda r: r["asof"])
+        except OSError:
+            continue
+    return sorted(newest.values(), key=lambda r: r["asof"])
+
+
+def _grok_reading(line: str) -> dict | None:
+    try:
+        row = json.loads(line)
+        config, plan, asof = row["ctx"]["config"], row["ctx"].get("subscriptionTier"), _epoch(row["ts"])
+        start, end = (moment(_epoch(config["currentPeriod"][k])) for k in ("start", "end"))
+        percent = _number(config["creditUsagePercent"])
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+    if row.get("msg") != GROK_LINE or None in (asof, start, end, percent) or end <= start:
+        return None
+    # The nearest minute: the two ends are written a few milliseconds apart.
+    minutes = round((end - start) / 60)
+    return {"plan": plan if isinstance(plan, str) else "", "asof": asof, "own_percent": None,
+            "limits": [_limit(_window_name(minutes), percent, end, minutes * 60)]}

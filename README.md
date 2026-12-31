@@ -26,7 +26,7 @@ On a subscription, a coding agent's usage is not billed per token, so you never 
 
 <table>
 <tr><td><b>Four ways to see it</b></td><td>A menu bar app that can also keep each plan's limits at the edge of the screen, a status line for Claude Code, a terminal report and an offline dashboard, all showing one engine's figures.</td></tr>
-<tr><td><b>Numbers you can check</b></td><td>Claude Code's figures match its own <code>total_cost_usd</code> to ten decimal places. 242 tests, most guarding a bug that was once real.</td></tr>
+<tr><td><b>Numbers you can check</b></td><td>Claude Code's figures match its own <code>total_cost_usd</code> to ten decimal places. 249 tests, most guarding a bug that was once real.</td></tr>
 <tr><td><b>Every rate from its maker</b></td><td>Ten providers' price tables, each rate read from the provider's own page, dated, pinned by a test and compared with the live page daily.</td></tr>
 <tr><td><b>Yours alone</b></td><td>Standard-library Python and a small Swift app. No packages, no account, no telemetry.</td></tr>
 </table>
@@ -88,7 +88,7 @@ A small logo for each plan in use, on whichever edge you drag it to. The ring ro
 - **What this week would have cost at API rates**, by model, and what 1% of the week comes to.
 - **Every account**, each with a logo of its own.
 
-It is off until you switch it on in Preferences. While it is on, Claude Code is asked for your limits every five minutes, which uses none of them ([what that sends](#privacy)). Codex's limits come from its logs and have not yet been checked against a real one.
+It is off until you switch it on in Preferences. While it is on, Claude Code is asked for your limits every five minutes, which uses none of them ([what that sends](#privacy)). Codex's limits come from its logs and have not yet been checked against a real one. Grok's come from its log too, so they are as old as the last time you ran `grok`, and the card says how old.
 
 <br clear="right">
 
@@ -130,7 +130,7 @@ Tokenmeter's only claim is that its numbers are right, so most of the work in it
 - **Each call is counted once.** Harnesses write the same response several times, so counting log lines overstates usage several times over.
 - **History outlives the logs.** Claude Code deletes transcripts after 30 days by default. Tokenmeter keeps its own ledger of tokens, so 'all time' does not shrink.
 - **Rates are dated.** A call is always priced at the rate in force on the day it was made.
-- **Most of its tests guard a bug that was once real.** There are 242, with no network, run in CI on macOS and on Linux under four versions of Python.
+- **Most of its tests guard a bug that was once real.** There are 249, with no network, run in CI on macOS and on Linux under four versions of Python.
 
 ## How it works
 

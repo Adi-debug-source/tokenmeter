@@ -50,7 +50,7 @@ from collections import defaultdict
 
 import limits
 from adapters import ADAPTERS, ALL as ALL_SOURCES
-from adapters import claude_code, codex, importer
+from adapters import claude_code, codex, grok_build, importer
 from adapters.common import LEFT_OUT, left_out, parse_time
 from pricing import TABLES
 from pricing import anthropic as _anthropic
@@ -3802,6 +3802,7 @@ WEEK = 7 * 86400
 # Below this much of a week a whole-number percentage is too coarse to
 # divide by.
 SHARE_FLOOR = 5
+XAI_PLAN = "host:xai"  # subscription_of() a call priced by xAI
 PRICE_NOTES = {"none": "Leaves out models with no price", "estimated": "Includes estimated prices",
                "looked up": "Includes prices looked up online"}
 HOST_NAMES = {"openrouter": "OpenRouter", "github-copilot": "GitHub Copilot", "opencode": "OpenCode Zen"}
@@ -3860,8 +3861,8 @@ def follow_week(weeks: list, reading: dict, who: str) -> None:
 
 
 def read_limits(ask: bool, now: float) -> dict:
-    """Every Claude and Codex account whose logs this run reads, with its
-    newest limits: {subscription: {"reading", "who", "asked", "weeks", "home"}}. ask starts
+    """Every Claude and Codex account whose logs this run reads, and xAI's plan
+    as Grok Build logs it, with its newest limits: {subscription: {"reading", "who", "asked", "weeks", "home"}}. ask starts
     Claude Code for them, at most every LIMITS_TTL seconds and never offline."""
     saved, out = _saved_limits(), {}
     was = json.dumps(saved)
@@ -3889,11 +3890,21 @@ def read_limits(ask: bool, now: float) -> dict:
             if reading:
                 follow_week(one["weeks"], reading, who)
             out[key] = dict(one, reading=reading, who=who)
+    if grok_build.NAME in active_adapters(every=True):
+        # Under the name of xAI's calls, whichever harness made them: the plan
+        # is one allowance for all of them.
+        one = saved.get(XAI_PLAN) or {"reading": None, "who": "", "asked": 0.0, "weeks": []}
+        logged = limits.grok_logged(grok_build.files(adapter_roots(grok_build.NAME)))
+        reading = max(filter(None, [one["reading"]] + logged), key=lambda r: r["asof"], default=None)
+        for each in logged:
+            follow_week(one["weeks"], each, "")
+        if reading:
+            out[XAI_PLAN] = dict(one, reading=reading)
     # An account this run did not look at keeps what was known of it.
     if json.dumps({**saved, **out}) != was:
         _save_limits({**saved, **out})
     for key in out:
-        out[key]["home"] = key.partition(":")[2]
+        out[key]["home"] = "" if key == XAI_PLAN else key.partition(":")[2]
     return out
 
 
@@ -3944,7 +3955,7 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
     --subscriptions show it: its limits, what its week so far would have cost
     at API rates and by which models, and its weeks before.
 
-    A Claude or Codex account is listed while it has limits or was used in
+    A Claude, Codex or xAI plan is listed while it has limits or was used in
     the last 7 days, anything else while it was used in them. The week runs
     from the weekly reset; without one it is the last 7 days, and "end" is
     None. "shared" says the folder's calls include another account's, which
@@ -3967,7 +3978,7 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         return by
 
     out = []
-    hosts = sorted(k for k in list(calls) if k.startswith("host:"))
+    hosts = sorted(k for k in list(calls) if k.startswith("host:") and k not in accounts)
     for key in [k for k in accounts if same[k] == k] + hosts:
         one = accounts.get(key) or {"reading": None, "who": "", "weeks": [], "home": ""}
         reading = one["reading"] or {"plan": "", "asof": None, "limits": [], "own_percent": None}
@@ -3975,6 +3986,9 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         live = [x for x in reading["limits"] if (x["resets_at"] or reading["asof"] + x["span"]) > now]
         mine = [w for w in one["weeks"] if w["who"] == one["who"]]
         week = mine[-1] if mine and mine[-1]["end"] > now else None
+        ends = next((x["resets_at"] for x in live if x["name"] == "Week" and x["resets_at"]), None)
+        if week and ends and abs(week["end"] - ends) >= 3600:
+            week = None  # another login's, where the tool does not say whose
         start = week["start"] if week else now - WEEK
         by = spent(key, start)
         total = sum(by.values())
@@ -3984,7 +3998,7 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
             continue
         source, host = key.partition(":")[0], key[5:]
         part = reading["own_percent"] if source == claude_code.NAME else week and week["percent"]
-        before = [w for w in mine if w is not week]
+        before = [w for w in mine if w["end"] <= now]
         models = [{"name": m, "total": c, "share": c / total if total else 0.0, "price": price}
                   for (m, price), c in sorted(by.items(), key=lambda mc: -mc[1])]
         prices = {m["price"] for m in models}
@@ -4028,7 +4042,7 @@ def print_subscriptions(found: list) -> None:
 
     print()
     if not found:
-        print("  No subscription found: no Claude or Codex limits, and nothing used in the last 7 days.")
+        print("  No subscription found: no Claude, Codex or Grok limits, and nothing used in the last 7 days.")
     for one in found:
         about = " · ".join(filter(None, [one["plan"], one["home"]]))
         print(f"  {BOLD}{one['name']}{RESET}" + (f"  {DIM}{about}{RESET}" if about else ""))
@@ -4878,7 +4892,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "Monday to Sunday")
     report.add_argument("--sessions", action="store_true", help="list the dearest sessions")
     report.add_argument("--subscriptions", action="store_true",
-                        help="each Claude and Codex plan's limits, and each week at API rates")
+                        help="each Claude, Codex and Grok plan's limits, and each week at API rates")
     report.add_argument("--plan", default="", metavar="AMOUNT",
                         help="what you pay a month for your plan, such as 30 or '25 GBP': adds "
                              "this month's use at API rates beside it")

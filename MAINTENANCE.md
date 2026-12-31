@@ -61,7 +61,7 @@ caught by its own test.
 | Part | Does | Owns |
 |---|---|---|
 | `tokenmeter.py` | the engine | merging, the ledger, pricing arithmetic, reports, the dashboard, the online lookup |
-| `limits.py` | reads each plan's limits | what Claude Code answers and what Codex logged, as it was said; `subscriptions()` in the engine sets the spend beside it |
+| `limits.py` | reads each plan's limits | what Claude Code answers and what Codex and Grok logged, as it was said; `subscriptions()` in the engine sets the spend beside it |
 | `adapters/` | one reader per harness | turning a log into calls; nothing else |
 | `pricing/` | one table per provider, and `common.py`, which their page readers share | rates, the evidence for them, reading the provider's page |
 | `pricing/names.py` | host and harness spellings of a model, mapped to the maker's table and id; data only, applied by `maker_name()` in the engine | which spellings are the same model; never a price |
@@ -770,6 +770,10 @@ on, which is what lets the engine start Claude Code.
   SDK uses, which is not documented. When an update changes it the card falls
   back to the copy in `~/.claude.json`, and says when it is from. Check
   `--subscriptions` after a Claude Code update.
+- **Grok's limit is a line in its own log**, `billing: fetched credits config`,
+  undocumented too. `grok usage --json` would give it without waiting for a
+  run, but only through Grok's background service, which the standard build
+  (1.0.122) does not have.
 - **To try a change**, build `costbar/costbar`, make the demo for the present
   minute and, in a subshell that has sourced its `env.sh`, run it with
   `TOKENMETER_ENGINE` set to this repository's `tokenmeter.py`:

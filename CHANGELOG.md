@@ -18,6 +18,11 @@
 - Hermes's log rotates, so only the calls it still holds when Tokenmeter
   first reads it are counted; from then on the ledger keeps them. Titles,
   compression and other helper calls never reach that log.
+- **Grok's weekly limit is shown as Claude's is**, on the xAI card at the
+  screen's edge and in `--subscriptions`: the plan, how much is used, when it
+  starts again, and what the same week would have cost, Grok's calls in Hermes
+  included. Grok writes the figure to its log only when it runs, so the card
+  says how old it is, and drops it once that week is over.
 - `grok-4.7-build-fast` is priced at twice `grok-4.7`, as Grok's own model
   list says.
 

@@ -367,5 +367,104 @@ class TestAsking(Subscriptions):
         self.assertEqual([(x["name"], x["percent"]) for x in got["limits"]], [("5h", 6.2), ("Week", 1.4)])
 
 
+class TestGrok(Subscriptions):
+    """Grok's weekly limit, from the lines grok 1.0.122 logs it on, with invented figures."""
+
+    def setUp(self):
+        super().setUp()
+        logs = os.path.join(self.tmp, "grok", "logs")
+        os.makedirs(logs)
+        tm.ADAPTER_ROOTS["grok-build"] = [logs]
+        self.log = os.path.join(logs, "unified.jsonl")
+
+    def line(self, ago, percent, ends=2 * 86400, days=7, **config):
+        """One billing line, for a limit that starts again in ends seconds."""
+        period = {"type": "USAGE_PERIOD_TYPE_WEEKLY", "start": iso(self.now + ends - days * 86400),
+                  "end": iso(self.now + ends)}
+        return json.dumps({"ts": iso(self.now - ago), "src": "shell", "pid": 1, "ver": "1.0.122", "lvl": "info",
+                           "msg": "billing: fetched credits config",
+                           "ctx": {"config": dict({"creditUsagePercent": percent, "currentPeriod": period}, **config),
+                                   "subscriptionTier": "SuperGrok"}})
+
+    def logged(self, *lines):
+        with open(self.log, "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+    def spent(self, *ago):
+        """Grok calls that Hermes made, which draw on the same week."""
+        home = os.path.join(self.tmp, "hermes")
+        os.makedirs(os.path.join(home, "logs"), exist_ok=True)
+        tm.ADAPTER_ROOTS["hermes-agent"] = [home]
+        with open(os.path.join(home, "logs", "agent.log"), "w") as f:
+            for n, t in enumerate(ago):
+                when = dt.datetime.fromtimestamp(self.now - t).strftime("%Y-%m-%d %H:%M:%S,000")
+                f.write(f"{when} INFO [s1] agent.conversation_loop: API call #{n}: model=grok-4.7 "
+                        "provider=xai-oauth in=1000000 out=0 total=1000000 latency=1.0s id=r\n")
+
+    def test_the_newest_reading_is_beside_all_of_xais_spend(self):
+        """The card had xAI's spend and no limit. Its week is Grok's own and not the last 7 days, holds
+        what other harnesses spent of it, and is one card, with the age of a figure that is old."""
+        self.logged(self.line(7200, 20), self.line(90000, 10), "{not json")
+        self.spent(3600, 10800, 6 * 86400)
+        one, = self.found()
+        self.assertEqual((one["id"], one["name"], one["plan"], one["home"]), ("host:xai", "xAI", "SuperGrok", ""))
+        self.assertEqual([(x["name"], x["percent"], x["resets_at"]) for x in one["limits"]],
+                         [("Week", 20, self.now + 2 * 86400)])
+        self.assertEqual(one["as_of"], dt.datetime.fromtimestamp(self.now - 7200).strftime("%d %b %H:%M"))
+        self.assertEqual(one["week"]["end"], self.now + 2 * 86400)
+        self.assertAlmostEqual(one["week"]["total"], 8.0)
+        self.assertAlmostEqual(one["week"]["per_percent"], 4.0 / 20)
+
+    def test_a_week_that_has_ended_is_not_shown(self):
+        """Grok writes the limit only when it runs, so the last one can be of a week long over."""
+        self.logged(self.line(3 * 86400, 80, ends=-3600))
+        self.spent(1800)
+        one, = self.found()
+        self.assertEqual((one["limits"], one["week"]["end"]), ([], None))
+        self.assertEqual([(w["percent"], w["total"]) for w in one["weeks"]], [(80, 0.0)])
+
+    def test_the_reading_outlives_the_line(self):
+        """Grok trims its log, and with it the only place the limit is written."""
+        self.logged(self.line(60, 20))
+        self.found()
+        self.logged("")
+        one, = self.found()
+        self.assertEqual([x["percent"] for x in one["limits"]], [20])
+
+    def test_a_line_of_another_shape_ends_nothing(self):
+        """The line is undocumented. A figure that is missing is not 0% used."""
+        for config in ({"creditUsagePercent": None}, {"creditUsagePercent": "9"}, {"creditUsagePercent": 10 ** 400}, {"currentPeriod": None},
+                       {"currentPeriod": {"start": 5, "end": []}}):
+            self.logged(self.line(60, 20, **config), json.dumps(
+                {"ts": 5, "msg": "billing: fetched credits config", "ctx": [1]}))
+            self.spent(60)
+            self.assertEqual(self.found()[0]["limits"], [], config)
+            self.assertEqual(limits.grok_logged([self.log]), [], config)
+
+    def test_another_login_is_not_measured_against_the_last_ones_week(self):
+        """The line names no account. A newer reading whose week ends sooner is another login's, and its
+        1% was worked out from the first one's week and percentage."""
+        self.logged(self.line(7200, 80, ends=5 * 86400))
+        self.spent(3600)
+        self.found()
+        self.logged(self.line(60, 10, ends=2 * 86400))
+        one, = self.found()
+        self.assertEqual([x["percent"] for x in one["limits"]], [10])
+        self.assertEqual((one["week"]["end"], one["week"]["per_percent"], one["weeks"]), (None, None, []))
+
+    def test_a_week_that_ended_unseen_is_kept(self):
+        """Only the newest line was read, so a week that began and ended between two runs was lost
+        when Grok trimmed its log."""
+        self.logged(self.line(3 * 86400, 80, ends=-2 * 86400), self.line(60, 5, ends=5 * 86400))
+        self.spent(60, 4 * 86400)
+        one, = self.found()
+        self.assertEqual([(w["percent"], w["total"]) for w in one["weeks"]], [(80, 4.0)])
+        self.assertEqual(self.found()[0]["weeks"], one["weeks"])
+
+    def test_a_period_that_is_not_a_week_is_not_called_one(self):
+        self.logged(self.line(60, 20, days=30))
+        self.assertEqual([x["name"] for x in self.found()[0]["limits"]], ["30 days"])
+
+
 if __name__ == "__main__":
     unittest.main()
