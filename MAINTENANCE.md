@@ -762,7 +762,23 @@ on, which is what lets the engine start Claude Code.
   one path into another, Core Animation moves each corner straight to its new
   place, and the rounding is lost on the way.
 - **A bead is a plan whose limit has been read in the last month**
-  (`PLAN_KEPT` in `tokenmeter.py`), never a host paid by the call.
+  (`PLAN_KEPT` in `tokenmeter.py`), or OpenRouter while its credit has been;
+  never another host paid by the call.
+- **OpenRouter's credit comes from `hermes usage`**, as words, which are read
+  strictly: any other wording gives no card (`TestCredit`). Check
+  `--subscriptions` after a Hermes update. The 'API key quota' in it is a cap
+  on one key, not the account's credit.
+- **Nous Portal's plan cannot be shown yet**, because Hermes 1.0.6 cannot be
+  asked for it without its private parts (read on 31 December 2026). `hermes
+  usage --provider nous` says the provider has no usage endpoint, though the
+  `/usage` screen shows the plan (`agent/account_usage_nous.py`). The other
+  ways in are not ones to use: `hermes gateway attach` hands over a ticket to
+  all of Hermes and starts its gateway; the server on stdin
+  (`tui_gateway/entry.py`) takes the lock the gateway needs, and its
+  `usage.bars` leaves out plans measured by a usage window; `hermes portal
+  info` and `hermes status` print no amounts. What is needed is `nous` in
+  `hermes usage --json`, whose keys Hermes documents as stable. To look again:
+  run it after an update and see whether it answers.
 - **Every animation is filled backwards.** Without it the finished card could
   show for one frame before it began to open.
 - **The pointer's place decides, not the view under it**, because a card that

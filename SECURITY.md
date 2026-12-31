@@ -11,13 +11,19 @@ report to check it still agrees with the table. `--offline` or
 it is asked to check). A report that it sends anything else, fetches anything
 else, or can be made to run something, is a security report.
 
-One thing is asked through another program. While plans are shown at the
+Two things are asked through another program. While plans are shown at the
 screen's edge, which is off by default, or when `--subscriptions` is run,
 Tokenmeter starts the Claude Code already on the Mac, with no prompt, and
 Claude Code asks Anthropic for the account's limits under its own login.
 The same two switches stop it. Tokenmeter reads `.claude.json` for the copy of
 the limits kept there and for which account it is, uses nothing else in it, and
 keeps only a digest of the account. It never opens a login, token or cookie.
+
+At the same times, and stopped by the same two switches, it runs `hermes usage
+--provider openrouter --json` if Hermes Agent is on the Mac and has been used.
+Hermes asks OpenRouter for the credit left, with the key it holds. Tokenmeter
+reads only the amounts it prints, keeps the last of them beside the engine,
+and never opens Hermes's settings or its keys.
 
 ## Reporting a vulnerability
 

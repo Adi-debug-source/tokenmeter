@@ -50,13 +50,13 @@ from collections import defaultdict
 
 import limits
 from adapters import ADAPTERS, ALL as ALL_SOURCES
-from adapters import claude_code, codex, grok_build, importer
+from adapters import claude_code, codex, grok_build, hermes_agent, importer
 from adapters.common import LEFT_OUT, left_out, parse_time
 from pricing import TABLES
 from pricing import anthropic as _anthropic
 from pricing.names import NAMES
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -3805,7 +3805,11 @@ SHARE_FLOOR = 5
 # How long a plan is taken to be paid for after its limits were last read: a
 # billing month.
 PLAN_KEPT = 31 * 86400
+# How long before Hermes is asked again when it has had no credit to give for a
+# day, as with no key: it takes a second of the processor each time.
+CREDIT_RETRY = 3600
 XAI_PLAN = "host:xai"  # subscription_of() a call priced by xAI
+OPENROUTER = "host:openrouter"
 PRICE_NOTES = {"none": "Leaves out models with no price", "estimated": "Includes estimated prices",
                "looked up": "Includes prices looked up online"}
 
@@ -3863,11 +3867,21 @@ def follow_week(weeks: list, reading: dict, who: str) -> None:
 
 
 def read_limits(ask: bool, now: float) -> dict:
-    """Every Claude and Codex account whose logs this run reads, and xAI's plan
-    as Grok Build logs it, with its newest limits: {subscription: {"reading", "who", "asked", "weeks", "home"}}. ask starts
-    Claude Code for them, at most every LIMITS_TTL seconds and never offline."""
+    """Every Claude and Codex account whose logs this run reads, xAI's plan as
+    Grok Build logs it, and OpenRouter's credit as Hermes Agent gives it, with
+    the newest limits of each: {subscription: {"reading", "who", "asked", "weeks", "home"}}. ask starts Claude
+    Code and Hermes for them, at most every LIMITS_TTL seconds and never offline."""
     saved, out = _saved_limits(), {}
     was = json.dumps(saved)
+    asking = None
+    if hermes_agent.NAME in active_adapters(every=True):
+        one = out[OPENROUTER] = saved.get(OPENROUTER) or {"reading": None, "who": "", "asked": 0.0, "weeks": []}
+        answers = one["reading"] and now - one["reading"]["asof"] < 86400
+        if ask and ONLINE_LOOKUP[0] and not 0 <= now - one["asked"] < (LIMITS_TTL if answers else CREDIT_RETRY):
+            out[OPENROUTER] = one = dict(one, asked=now)
+            # Beside Claude Code, so the menu waits for the slower of the two.
+            asking = threading.Thread(target=lambda: one.update(reading=limits.openrouter_asked(now) or one["reading"]))
+            asking.start()
     for adapter in (claude_code, codex):
         if adapter.NAME not in active_adapters(every=True):
             continue
@@ -3902,11 +3916,15 @@ def read_limits(ask: bool, now: float) -> dict:
             follow_week(one["weeks"], each, "")
         if reading:
             out[XAI_PLAN] = dict(one, reading=reading)
+    if asking:
+        asking.join()
+    if OPENROUTER in out:
+        out[OPENROUTER] = out.pop(OPENROUTER)  # after the plans
     # An account this run did not look at keeps what was known of it.
     if json.dumps({**saved, **out}) != was:
         _save_limits({**saved, **out})
     for key in out:
-        out[key]["home"] = "" if key == XAI_PLAN else key.partition(":")[2]
+        out[key]["home"] = "" if key.startswith("host:") else key.partition(":")[2]
     return out
 
 
@@ -3952,13 +3970,30 @@ def top_models(models: list) -> list:
                          "price": "none" if all(m["price"] == "none" for m in rest) else "table"}]
 
 
+def credit_lines(credit: dict) -> list:
+    """What is left of a prepaid credit, in dollars, as it is billed. The key's
+    own cap is a total to set it against only where the two amounts are one;
+    where the cap is the tighter it is a line of its own. Two of $0.00 may not
+    be one: Hermes writes an overdrawn account so too."""
+    def usd(x):
+        return format_money(x, "$")
+
+    left, cap = credit["left"], credit["cap"]
+    lines = [{"name": "Credit", "percent": None if left else 100, "text": f"{usd(left)} left"}]
+    if cap and (cap["left"] < left or cap["left"] == left and cap["resets"]):
+        lines.insert(0, {"name": f"{cap['resets'].capitalize()} limit" if cap["resets"] else "Key limit"})
+    if cap and (len(lines) == 2 or cap["left"] == left > 0):
+        lines[0].update(percent=int(100 - 100 * cap["left"] / cap["of"]), text=f"{usd(cap['left'])} of {usd(cap['of'])} left")
+    return lines
+
+
 def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = False) -> list:
     """Every subscription in use, as the menu bar app's beads and
     --subscriptions show it: its limits, what its week so far would have cost
     at API rates and by which models, and its weeks before.
 
-    One is listed only if its limits have been read, and in the last month:
-    a provider paid by the call has nothing left to show. Limits that have all
+    One is listed only if what is left of it has been read, and in the last
+    month: its limits, or the credit paid in, in "credit". Limits that have all
     ended with nothing read since are said to have, in "waiting". The week runs
     from the weekly reset; without one it is the last 7 days, and "end" is
     None. "shared" says the folder's calls include another account's, which
@@ -3985,7 +4020,7 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         one = accounts[key]
         reading = max((a["reading"] for k, a in accounts.items() if same[k] == key and a["reading"]),
                       key=lambda r: r["asof"], default=None)
-        if not reading or not reading["limits"] or now - reading["asof"] > PLAN_KEPT:
+        if not reading or not (reading["limits"] or reading.get("credit")) or now - reading["asof"] > PLAN_KEPT:
             continue
         # A window that has ended says nothing about the one after it.
         live = [x for x in reading["limits"] if (x["resets_at"] or reading["asof"] + x["span"]) > now]
@@ -4012,7 +4047,8 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         read = sum(spent(key, start, reading["asof"] + SLOT_SECONDS).values()) if week else 0.0
         out.append({
             "id": key,
-            "name": {claude_code.NAME: "Claude", codex.NAME: "Codex"}.get(source) or display_name("provider", host),
+            "name": {claude_code.NAME: "Claude", codex.NAME: "Codex"}.get(source)
+            or {OPENROUTER: "OpenRouter"}.get(key) or display_name("provider", host),
             "logo": {claude_code.NAME: "claude", codex.NAME: "openai"}.get(source, host),
             "plan": printable(reading["plan"]), "home": one["home"], "account": one["home"].partition("-")[2],
             "asof": reading["asof"],
@@ -4029,7 +4065,8 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
                        "total": sum(spent(key, w["start"], w["end"]).values())}
                       for w in (before if every_week else before[-1:])][::-1],
             "shared": shared,
-            "waiting": "" if live else f"Limit{' has' if len(reading['limits']) == 1 else 's have'} reset, no new reading yet",
+            "credit": credit_lines(reading["credit"]) if reading.get("credit") else [],
+            "waiting": "" if live or not reading["limits"] else f"Limit{' has' if len(reading['limits']) == 1 else 's have'} reset, no new reading yet",
         })
     return out
 
@@ -4047,15 +4084,17 @@ def print_subscriptions(found: list) -> None:
 
     print()
     if not found:
-        print("  No subscription found: no Claude, Codex or Grok limits read in the last month.")
+        print("  No subscription found: no Claude, Codex or Grok limits and no OpenRouter credit read in the last month.")
     for one in found:
         about = " · ".join(filter(None, [one["plan"], one["home"]]))
         print(f"  {BOLD}{one['name']}{RESET}" + (f"  {DIM}{about}{RESET}" if about else ""))
         for x in one["limits"]:
             print(f"    {x['name']:<16}{x['percent']:>4}% used   {DIM}{x['when']}{RESET}")
+        for x in one["credit"]:
+            print(f"    {x['name']:<20}{x['text']}")
         if one["waiting"]:
             print(f"    {DIM}{one['waiting']}{RESET}")
-        if one["limits"] and one["as_of"]:
+        if (one["limits"] or one["credit"]) and one["as_of"]:
             print(f"    {DIM}as of {one['as_of']}{RESET}")
         week = one["week"]
         title = f"Since {day(week['start'])}" if week["end"] else "Last 7 days"
@@ -4899,7 +4938,8 @@ def build_parser() -> argparse.ArgumentParser:
                              "Monday to Sunday")
     report.add_argument("--sessions", action="store_true", help="list the dearest sessions")
     report.add_argument("--subscriptions", action="store_true",
-                        help="each Claude, Codex and Grok plan's limits, and each week at API rates")
+                        help="each Claude, Codex and Grok plan's limits, each week at API rates, "
+                             "and OpenRouter's credit")
     report.add_argument("--plan", default="", metavar="AMOUNT",
                         help="what you pay a month for your plan, such as 30 or '25 GBP': adds "
                              "this month's use at API rates beside it")

@@ -489,5 +489,90 @@ class TestGrok(Subscriptions):
         self.assertEqual([x["name"] for x in self.found()[0]["limits"]], ["30 days"])
 
 
+class TestCredit(Subscriptions):
+    """What is left on OpenRouter, as Hermes Agent 1.0.6 answers for it, with invented figures."""
+
+    def setUp(self):
+        super().setUp()
+        home = os.path.join(self.tmp, "hermes")
+        os.makedirs(home)
+        tm.ADAPTER_ROOTS["hermes-agent"] = [home]
+
+    def said(self, balance="$7.50", cap="$7.50 of $20.00 remaining", **more):
+        windows = [{"label": "API key quota", "used_percent": 1, "resets_at": None, "detail": cap}] if cap else []
+        return dict({"provider": "openrouter", "source": "credits_api", "windows": windows,
+                     "details": [f"Credits balance: {balance}", "API key usage: $12.50 total"]}, **more)
+
+    def asked(self, answer, *flags, online=True):
+        """Every start of a program in a run, with what Hermes prints."""
+        tm.ONLINE_LOOKUP[0] = online
+        printed = answer if isinstance(answer, str) else json.dumps(answer)
+        done = unittest.mock.Mock(stdout=printed, returncode=0)
+        with unittest.mock.patch.object(tm, "daily_price_check"), \
+                unittest.mock.patch.object(tm, "resolve_prices", return_value=[]), \
+                unittest.mock.patch.object(limits, "hermes_programs", return_value=["/x/hermes"]), \
+                unittest.mock.patch.object(limits.subprocess, "run", return_value=done) as run:
+            found = json.loads(cli("--summary-json", *flags))["subscriptions"]
+        return found, run.call_count
+
+    def test_a_key_s_cap_is_not_the_account_s_credit(self):
+        """The two are apart: a key can have no cap, one that starts again, or one above or below what
+        the account has left. A total is given only where one was read, and never a percentage without it."""
+        for balance, cap, want in (
+                ("$7.50", "$7.50 of $20.00 remaining", [("Credit", 62, "$7.50 of $20.00 left")]),
+                ("$7.50", None, [("Credit", None, "$7.50 left")]),
+                ("$7.50", "$9.00 of $20.00 remaining", [("Credit", None, "$7.50 left")]),
+                ("$1234.50", "$1.00 of $4.00 remaining", [("Key limit", 75, "$1.00 of $4.00 left"), ("Credit", None, "$1,234.50 left")]),
+                ("$7.50", "$7.50 of $20.00 remaining \u2022 resets weekly",
+                 [("Weekly limit", 62, "$7.50 of $20.00 left"), ("Credit", None, "$7.50 left")]),
+                ("$0.00", "$0.00 of $5.00 remaining", [("Credit", 100, "$0.00 left")]),
+                ("$0.00", None, [("Credit", 100, "$0.00 left")])):
+            self.now += tm.LIMITS_TTL
+            (one,), _ = self.asked(self.said(balance, cap), "--limits")
+            self.assertEqual([(x["name"], x["percent"], x["text"]) for x in one["credit"]], want)
+            self.assertEqual((one["id"], one["name"], one["limits"], one["waiting"], one["week"]["end"]),
+                             ("host:openrouter", "OpenRouter", [], "", None))
+
+    def test_an_answer_that_is_not_the_one_known_shows_nothing(self):
+        """The amounts are read out of words, so any change of wording must give no figure, never a wrong one."""
+        for answer in ("", "not json", "[]", "null", self.said("$7,50"), self.said("7.50"), self.said("$-7.50"), self.said("$7.5"),
+                       self.said("$nan"), self.said("$7.50 pending"), self.said("$" + "9" * 400 + ".00"), self.said(details=[]), self.said(details=5),
+                       self.said(details=["Credits balance: $7.50", "Credits balance: $8.50"]), self.said(source="guess"),
+                       self.said(provider="other"), self.said(windows={}), self.said(cap="$7.50 remaining"),
+                       self.said(cap="$30.00 of $20.00 remaining"), self.said(cap="$0.00 of $0.00 remaining")):
+            self.now += 86400
+            self.assertEqual(self.asked(answer, "--limits"), ([], 1), answer)
+
+    def test_hermes_is_started_only_when_wanted_and_never_offline(self):
+        """Asking goes to OpenRouter with the user's own key, so it has the rules of asking Claude Code. Where it has
+        found nothing, as with no key, it is tried again in an hour and not at each refresh."""
+        self.assertEqual(self.asked(self.said()), ([], 0))
+        self.assertEqual(self.asked(self.said(), "--limits", "--offline"), ([], 0))
+        self.assertEqual(self.asked(self.said(), "--limits", online=False), ([], 0))
+        self.assertEqual(self.asked("", "--limits"), ([], 1))
+        self.now += tm.LIMITS_TTL
+        self.assertEqual(self.asked(self.said(), "--limits"), ([], 0))
+        self.now += tm.CREDIT_RETRY
+        self.assertEqual(self.asked(self.said(), "--limits")[1], 1)
+        self.assertEqual(self.asked(self.said(), "--limits")[1], 0)
+        self.now += 3 * tm.LIMITS_TTL
+        (one,), asked = self.asked("", "--limits")
+        self.assertEqual((asked, one["credit"][0]["text"]), (1, "$7.50 of $20.00 left"))
+        self.assertTrue(one["as_of"])  # the last reading stands, and says its age
+        self.now += 86400
+        self.assertEqual(self.asked("", "--limits")[1], 1)
+        self.now += tm.LIMITS_TTL  # a key taken away was asked for every five minutes for good
+        self.assertEqual(self.asked("", "--limits")[1], 0)
+
+    def test_a_damaged_saved_credit_costs_only_itself(self):
+        self.asked(self.said(), "--limits")
+        kept = json.loads(slurp(tm.LIMITS_CACHE))
+        for cap in ({"left": 5, "of": 1e-320, "resets": ""}, {"left": 9, "of": 1, "resets": ""}, {"left": 5}, 7):
+            kept["host:openrouter"]["reading"]["credit"]["cap"] = cap
+            with open(tm.LIMITS_CACHE, "w") as f:
+                json.dump(kept, f)
+            self.assertEqual(self.found(), [], cap)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,13 @@ Grok: the grok command writes its plan's limit to the log its reader reads
 What it says is as old as grok's last run: use of the plan elsewhere since,
 as in Hermes Agent, is in xAI's figure and not in this one. The line is
 undocumented (1.0.122, 30 December 2026), so one of another shape is left out.
+
+OpenRouter: Hermes Agent answers for the key it is set up with ("hermes
+usage"), in a second or two, and OpenRouter is asked by Hermes, never from
+here. It gives two amounts that are easily taken for one: what the account has
+left, and what is left of the key's own cap, which a key need not have. Both
+come as words (1.0.6, 31 December 2026), so an answer worded any other way is
+left out whole. Hermes writes an account that is overdrawn as $0.00.
 """
 
 from __future__ import annotations
@@ -30,6 +37,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 
@@ -41,6 +49,9 @@ CLAUDE_PLACES = ("~/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/
                  "~/.claude/local/claude",
                  "~/Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude",
                  "~/Library/Application Support/Claude/claude-code/*/claude.app/Contents/MacOS/claude")
+HERMES_PLACES = ("~/.local/bin/hermes", "/opt/homebrew/bin/hermes", "/usr/local/bin/hermes",
+                 "/Applications/Hermes Agent.app/Contents/Resources/agent-payload/bin/hermes")
+HERMES_ASK = ["usage", "--provider", "openrouter", "--json"]
 CLAUDE_ASK = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
               "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config"]
 
@@ -81,9 +92,18 @@ def kept(reading) -> dict | None:
         if moment(reading["asof"]) is None or any(x["percent"] is None for x in found):
             return None
         return {"plan": str(reading["plan"]), "asof": reading["asof"], "limits": found,
-                "own_percent": _number(reading["own_percent"])}
+                "own_percent": _number(reading["own_percent"]), **_kept_credit(reading.get("credit"))}
     except (KeyError, TypeError):
         return None
+
+
+def _kept_credit(credit) -> dict:
+    if credit is None:
+        return {}
+    left, cap = credit["left"], credit["cap"]
+    if _number(left) is None or cap and not (_number(cap["left"]) is not None and cap["left"] <= cap["of"] >= 0.01):
+        raise TypeError("not a credit")
+    return {"credit": {"left": left, "cap": cap and {"left": cap["left"], "of": cap["of"], "resets": str(cap["resets"])}}}
 
 
 def _written(path) -> float:
@@ -285,3 +305,41 @@ def _grok_reading(line: str) -> dict | None:
     minutes = round((end - start) / 60)
     return {"plan": plan if isinstance(plan, str) else "", "asof": asof, "own_percent": None,
             "limits": [_limit(_window_name(minutes), percent, end, minutes * 60)]}
+
+
+_AMOUNT = r"\$(\d{1,9}\.\d\d)"
+_BALANCE = re.compile("Credits balance: " + _AMOUNT)
+_CAP = re.compile(_AMOUNT + " of " + _AMOUNT + r" remaining(?: \u2022 resets (\w{1,20}))?")
+
+
+def hermes_programs() -> list:
+    found = [shutil.which("hermes")] + [os.path.expanduser(p) for p in HERMES_PLACES]
+    return [p for p in found if p and os.access(p, os.X_OK)]
+
+
+def openrouter_asked(now: float) -> dict | None:
+    """What is left on OpenRouter as Hermes Agent gives it now, or None."""
+    for program in hermes_programs()[:1]:
+        try:
+            return _openrouter_reading(subprocess.run(
+                [program] + HERMES_ASK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                cwd="/", timeout=ASK_SECONDS, encoding="utf-8").stdout, now)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    return None
+
+
+def _openrouter_reading(text: str, asof: float) -> dict | None:
+    try:
+        said = json.loads(text)
+        balance, = [d for d in said["details"] if d.startswith("Credits balance")]
+        left = float(_BALANCE.fullmatch(balance)[1])
+        cap = None
+        for window in said["windows"][:]:
+            part, of, resets = _CAP.fullmatch(window["detail"]).groups()
+            cap = {"left": float(part), "of": float(of), "resets": resets or ""}
+        if (said["provider"], said["source"]) != ("openrouter", "credits_api") or cap and not cap["left"] <= cap["of"] > 0:
+            return None
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+    return {"plan": "", "asof": asof, "limits": [], "own_percent": None, "credit": {"left": left, "cap": cap}}

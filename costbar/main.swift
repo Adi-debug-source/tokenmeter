@@ -652,7 +652,8 @@ final class PreferencesWindow: NSWindowController {
         stack.addArrangedSubview(beadsRow)
         stack.addArrangedSubview(caption("A logo for each plan, with its limits and what its week would have cost. "
                                          + "Drag them to any edge. While this is on, Claude Code is asked for your "
-                                         + "limits every five minutes, which uses none of them."))
+                                         + "limits every five minutes, which uses none of them, and Hermes Agent, if "
+                                         + "you have it, for your OpenRouter credit."))
 
         guard let window = window, let content = window.contentView else { return }
         content.addSubview(stack)

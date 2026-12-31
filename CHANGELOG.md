@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.0, unreleased
+
+- **OpenRouter's credit is shown at the screen's edge** and in
+  `--subscriptions`: how much is left, in dollars as OpenRouter bills it, with
+  the last 7 days' API price by model below. Hermes Agent is asked for it, so
+  it needs Hermes set up with an OpenRouter key; the key is never read here.
+- A key can have a limit of its own, which is not the account's credit. The
+  credit is set against a total, with a ring, only where the two agree; a
+  tighter limit is given its own line; with no total the ring is broken.
+- `--summary-json` gains a `credit` key under `subscriptions`.
+- **It is a new request**, made by Hermes to OpenRouter with your key, at most
+  every five minutes and only while the logos are shown or `--subscriptions`
+  runs. `--offline` stops it.
+
 ## 2.1.0, unreleased
 
 - **Grok Build is counted.** The `grok` command's calls are read one by one

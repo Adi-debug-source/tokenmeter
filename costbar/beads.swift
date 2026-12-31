@@ -11,10 +11,13 @@ import AppKit
 
 struct Subscription {
     struct Limit { let name: String; let percent: Int; let when: String }
+    /// Money paid in; the percentage used is there only where a total is known.
+    struct Credit { let name, text: String; let percent: Int? }
     struct Model { let name: String; let total: Double; let share: Double; let isPriced: Bool }
 
     let id, name, logo, plan, account, asOf: String
     let limits: [Limit]
+    let credit: [Credit]
     /// Said in place of limits that have all ended with nothing read since.
     let waiting: String
     let models: [Model]
@@ -28,7 +31,7 @@ struct Subscription {
     let shared: Bool
 
     /// The limit nearest to running out, which is what the ring shows.
-    var tightest: Int? { limits.map(\.percent).max() }
+    var tightest: Int? { (limits.map(\.percent) + credit.compactMap(\.percent)).max() }
 
     init?(_ json: [String: Any]) {
         guard let id = json["id"] as? String, let name = json["name"] as? String,
@@ -42,6 +45,9 @@ struct Subscription {
         waiting = json["waiting"] as? String ?? ""
         limits = (json["limits"] as? [[String: Any]] ?? []).map {
             Limit(name: $0["name"] as? String ?? "", percent: $0["percent"] as? Int ?? 0, when: $0["when"] as? String ?? "")
+        }
+        credit = (json["credit"] as? [[String: Any]] ?? []).map {
+            Credit(name: $0["name"] as? String ?? "", text: $0["text"] as? String ?? "", percent: $0["percent"] as? Int)
         }
         models = (week["top"] as? [[String: Any]] ?? []).map {
             Model(name: $0["name"] as? String ?? "", total: $0["total"] as? Double ?? 0, share: $0["share"] as? Double ?? 0,
@@ -242,7 +248,7 @@ enum BeadStyle {
             }
         }
         let tint = colour(of: one.logo)
-        let symbols = ["claude": "asterisk", "openai": "terminal"]
+        let symbols = ["claude": "asterisk", "openai": "terminal", "openrouter": "arrow.triangle.branch"]
         if let name = symbols[one.logo],
            let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                .withSymbolConfiguration(.init(pointSize: size * 0.66, weight: .semibold)) {
@@ -274,6 +280,9 @@ final class CardView: NSView {
     private enum Line {
         case title(String, String)
         case limit(Subscription.Limit, NSColor)
+        /// What is left of a credit, and a bar under it where there is a total.
+        case credit(String, String)
+        case bar(Int, NSColor)
         case rule
         /// What it is, a share of the whole, an amount, and whether it leads.
         case amount(String, String, String, Bool)
@@ -283,6 +292,7 @@ final class CardView: NSView {
             switch self {
             case .title: return 23
             case .rule: return 11
+            case .bar: return 10
             default: return CardView.row
             }
         }
@@ -293,9 +303,13 @@ final class CardView: NSView {
     init(_ one: Subscription) {
         var lines: [Line] = [.title(one.name, [one.plan, one.account].filter { !$0.isEmpty }.joined(separator: ", "))]
         lines += one.limits.map { .limit($0, BeadStyle.colour(at: $0.percent, of: one.logo)) }
-        if !one.asOf.isEmpty && !one.limits.isEmpty { lines.append(.note("as of \(one.asOf)")) }
+        for part in one.credit {
+            lines.append(.credit(part.name, part.text))
+            if let used = part.percent { lines.append(.bar(used, BeadStyle.colour(at: used, of: one.logo))) }
+        }
+        if !one.asOf.isEmpty && !(one.limits.isEmpty && one.credit.isEmpty) { lines.append(.note("as of \(one.asOf)")) }
         if !one.waiting.isEmpty { lines.append(.note(one.waiting)) }
-        if !one.limits.isEmpty || !one.waiting.isEmpty { lines.append(.rule) }
+        if !(one.limits.isEmpty && one.credit.isEmpty && one.waiting.isEmpty) { lines.append(.rule) }
         lines.append(.amount(one.followsReset ? "API price, this week" : "API price, last 7 days", "", one.isPriced ? money(one.total) : "no price", true))
         lines += one.models.map {
             $0.isPriced ? .amount($0.name, String(format: "%.0f%%", $0.share * 100), money($0.total), false)
@@ -327,13 +341,11 @@ final class CardView: NSView {
                 text(limit.name, at: left, y, upTo: left + 42)
                 text(limit.when, endingAt: right, y, colour: BeadStyle.dim)
                 text("\(limit.percent)%", endingAt: right - 74, y, bold: true)
-                let bar = NSRect(x: left + 44, y: y + 6, width: right - 74 - 34 - 6 - left - 44, height: 4)
-                BeadStyle.faint.setFill()
-                NSBezierPath(roundedRect: bar, xRadius: 2, yRadius: 2).fill()
-                colour.setFill()
-                // Anything used at all is a dot at least, or 1% looks like none.
-                let part = limit.percent > 0 ? max(4, bar.width * CGFloat(min(100, limit.percent)) / 100) : 0
-                NSBezierPath(roundedRect: NSRect(x: bar.minX, y: bar.minY, width: part, height: 4), xRadius: 2, yRadius: 2).fill()
+                bar(limit.percent, colour, in: NSRect(x: left + 44, y: y + 6, width: right - 74 - 34 - 6 - left - 44, height: 4))
+            case let .credit(name, words):
+                text(name, at: left, y, upTo: text(words, endingAt: right, y, bold: true) - 8)
+            case let .bar(percent, colour):
+                bar(percent, colour, in: NSRect(x: left, y: y + 3, width: right - left, height: 4))
             case .rule:
                 BeadStyle.faint.setFill()
                 NSRect(x: left, y: y + 4, width: right - left, height: 1).fill()
@@ -347,6 +359,15 @@ final class CardView: NSView {
             }
             y += line.height
         }
+    }
+
+    private func bar(_ percent: Int, _ colour: NSColor, in whole: NSRect) {
+        BeadStyle.faint.setFill()
+        NSBezierPath(roundedRect: whole, xRadius: 2, yRadius: 2).fill()
+        colour.setFill()
+        // Anything used at all is a dot at least, or 1% looks like none.
+        let part = percent > 0 ? max(4, whole.width * CGFloat(min(100, percent)) / 100) : 0
+        NSBezierPath(roundedRect: NSRect(x: whole.minX, y: whole.minY, width: part, height: 4), xRadius: 2, yRadius: 2).fill()
     }
 
     private func styled(_ words: String, _ size: CGFloat, _ bold: Bool, _ colour: NSColor) -> NSAttributedString {
@@ -367,9 +388,12 @@ final class CardView: NSView {
         return x + width
     }
 
-    private func text(_ words: String, endingAt x: CGFloat, _ y: CGFloat, bold: Bool = false, colour: NSColor = BeadStyle.ink) {
-        let line = styled(words, 12, bold, colour)
-        line.draw(at: NSPoint(x: x - line.size().width, y: y))
+    /// Drawn up to x; gives where it began.
+    @discardableResult
+    private func text(_ words: String, endingAt x: CGFloat, _ y: CGFloat, bold: Bool = false, colour: NSColor = BeadStyle.ink) -> CGFloat {
+        let line = styled(words, 12, bold, colour), start = x - line.size().width
+        line.draw(at: NSPoint(x: start, y: y))
+        return start
     }
 }
 
@@ -395,7 +419,7 @@ final class BeadLayer: CALayer {
             ring.contentsScale = scale
             addSublayer(ring)
         }
-        // Broken when what is used is not known, so it is not taken for 0%.
+        // Broken when the share used is not known, so it is not taken for 0%.
         ring(BeadStyle.faint, to: 1, dashes: one.tightest == nil ? [1, 4.445] : nil)
         if let used = one.tightest, used > 0 {
             ring(BeadStyle.colour(at: used, of: one.logo), to: min(1, CGFloat(used) / 100))
@@ -629,7 +653,7 @@ final class BeadsView: NSView {
             element.setAccessibilityParent(self)
             element.setAccessibilityLabel([one.name, one.plan, one.account].filter { !$0.isEmpty }.joined(separator: " "))
             element.setAccessibilityValue((one.limits.map { "\($0.name) \($0.percent)% used, \($0.when)" }
-                + (one.waiting.isEmpty ? [] : [one.waiting])
+                + one.credit.map { "\($0.name) \($0.text)" } + (one.waiting.isEmpty ? [] : [one.waiting])
                 + ["\(one.isPriced ? money(one.total) : "no price") at API rates \(one.followsReset ? "this week" : "in the last 7 days")"]
                 + one.notes).joined(separator: "; "))
             element.setAccessibilityFrameInParentSpace(bead.frame)
