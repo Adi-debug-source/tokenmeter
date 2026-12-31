@@ -3802,10 +3802,12 @@ WEEK = 7 * 86400
 # Below this much of a week a whole-number percentage is too coarse to
 # divide by.
 SHARE_FLOOR = 5
+# How long a plan is taken to be paid for after its limits were last read: a
+# billing month.
+PLAN_KEPT = 31 * 86400
 XAI_PLAN = "host:xai"  # subscription_of() a call priced by xAI
 PRICE_NOTES = {"none": "Leaves out models with no price", "estimated": "Includes estimated prices",
                "looked up": "Includes prices looked up online"}
-HOST_NAMES = {"openrouter": "OpenRouter", "github-copilot": "GitHub Copilot", "opencode": "OpenCode Zen"}
 
 
 def _saved_limits() -> dict:
@@ -3955,8 +3957,9 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
     --subscriptions show it: its limits, what its week so far would have cost
     at API rates and by which models, and its weeks before.
 
-    A Claude, Codex or xAI plan is listed while it has limits or was used in
-    the last 7 days, anything else while it was used in them. The week runs
+    One is listed only if its limits have been read, and in the last month:
+    a provider paid by the call has nothing left to show. Limits that have all
+    ended with nothing read since are said to have, in "waiting". The week runs
     from the weekly reset; without one it is the last 7 days, and "end" is
     None. "shared" says the folder's calls include another account's, which
     no log keeps apart."""
@@ -3978,10 +3981,12 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         return by
 
     out = []
-    hosts = sorted(k for k in list(calls) if k.startswith("host:") and k not in accounts)
-    for key in [k for k in accounts if same[k] == k] + hosts:
-        one = accounts.get(key) or {"reading": None, "who": "", "weeks": [], "home": ""}
-        reading = one["reading"] or {"plan": "", "asof": None, "limits": [], "own_percent": None}
+    for key in [k for k in accounts if same[k] == k]:
+        one = accounts[key]
+        reading = max((a["reading"] for k, a in accounts.items() if same[k] == key and a["reading"]),
+                      key=lambda r: r["asof"], default=None)
+        if not reading or not reading["limits"] or now - reading["asof"] > PLAN_KEPT:
+            continue
         # A window that has ended says nothing about the one after it.
         live = [x for x in reading["limits"] if (x["resets_at"] or reading["asof"] + x["span"]) > now]
         mine = [w for w in one["weeks"] if w["who"] == one["who"]]
@@ -3994,7 +3999,7 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         total = sum(by.values())
         # A further Codex folder with limits and no call of its own is a copy:
         # nothing says which account it is.
-        if not by and (not live or (one["home"] and not one["who"])):
+        if not calls[key] and one["home"] and not one["who"]:
             continue
         source, host = key.partition(":")[0], key[5:]
         part = reading["own_percent"] if source == claude_code.NAME else week and week["percent"]
@@ -4004,17 +4009,16 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         prices = {m["price"] for m in models}
         shared = any(w["who"] != one["who"] and w["end"] > start for w in one["weeks"])
         # Set against what was spent by the time the percentage was read.
-        read = sum(spent(key, start, reading["asof"] + SLOT_SECONDS).values()) if week and reading["asof"] else 0.0
+        read = sum(spent(key, start, reading["asof"] + SLOT_SECONDS).values()) if week else 0.0
         out.append({
             "id": key,
-            "name": {claude_code.NAME: "Claude", codex.NAME: "Codex"}.get(
-                source, HOST_NAMES.get(host) or display_name("provider", host)),
+            "name": {claude_code.NAME: "Claude", codex.NAME: "Codex"}.get(source) or display_name("provider", host),
             "logo": {claude_code.NAME: "claude", codex.NAME: "openai"}.get(source, host),
             "plan": printable(reading["plan"]), "home": one["home"], "account": one["home"].partition("-")[2],
             "asof": reading["asof"],
             # Said only when the limits are old enough to matter.
             "as_of": (dt.datetime.fromtimestamp(reading["asof"]).strftime("%d %b %H:%M")
-                      if reading["asof"] and now - reading["asof"] > 2 * LIMITS_TTL else ""),
+                      if now - reading["asof"] > 2 * LIMITS_TTL else ""),
             "limits": [{"name": printable(x["name"]), "percent": int(x["percent"]), "resets_at": x["resets_at"],
                         "when": reset_text(x["name"], x["resets_at"], now)} for x in live],
             "week": {"start": start, "end": week and week["end"], "total": total,
@@ -4025,6 +4029,7 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
                        "total": sum(spent(key, w["start"], w["end"]).values())}
                       for w in (before if every_week else before[-1:])][::-1],
             "shared": shared,
+            "waiting": "" if live else f"Limit{' has' if len(reading['limits']) == 1 else 's have'} reset, no new reading yet",
         })
     return out
 
@@ -4042,12 +4047,14 @@ def print_subscriptions(found: list) -> None:
 
     print()
     if not found:
-        print("  No subscription found: no Claude, Codex or Grok limits, and nothing used in the last 7 days.")
+        print("  No subscription found: no Claude, Codex or Grok limits read in the last month.")
     for one in found:
         about = " · ".join(filter(None, [one["plan"], one["home"]]))
         print(f"  {BOLD}{one['name']}{RESET}" + (f"  {DIM}{about}{RESET}" if about else ""))
         for x in one["limits"]:
             print(f"    {x['name']:<16}{x['percent']:>4}% used   {DIM}{x['when']}{RESET}")
+        if one["waiting"]:
+            print(f"    {DIM}{one['waiting']}{RESET}")
         if one["limits"] and one["as_of"]:
             print(f"    {DIM}as of {one['as_of']}{RESET}")
         week = one["week"]

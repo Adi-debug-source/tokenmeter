@@ -688,7 +688,7 @@ again when they move; `docs/github/about.md` has the commands.
    TZ=Europe/London swift docs/screenshots/beads_shot.swift "$DEMO" docs/screenshots/beads.png
    ```
 
-   The README's was taken on 26 December 2026.
+   The README's was taken on 31 December 2026.
 
 ## Rebuilding the menu bar app
 
@@ -753,10 +753,16 @@ on, which is what lets the engine start Claude Code.
 
 - **Swift computes nothing.** Times and amounts come ready to show, in
   `limits[].when`, `week.top`, `as_of` and `account`.
-- **One outline, worked out again for each frame** (`Outline`,
-  `OutlineMotion`). Left to turn one path into another, Core Animation moves
-  each corner straight to its new place, and the corners where the card meets
-  the tab bulged and crossed on the way.
+- **One shape, tab or card** (`Outline`): the tab grows round its beads. The
+  card was once a box joined to the tab, and wherever the two were within
+  about 20 points of the same height the join's corners had no room and
+  pinched. A card kept as tall as the tallest was mostly empty, and one set
+  apart needs a pointer that runs off the end of a short one.
+- **It is worked out again for each frame** (`OutlineMotion`). Left to turn
+  one path into another, Core Animation moves each corner straight to its new
+  place, and the rounding is lost on the way.
+- **A bead is a plan whose limit has been read in the last month**
+  (`PLAN_KEPT` in `tokenmeter.py`), never a host paid by the call.
 - **Every animation is filled backwards.** Without it the finished card could
   show for one frame before it began to open.
 - **The pointer's place decides, not the view under it**, because a card that

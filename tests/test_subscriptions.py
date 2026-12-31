@@ -95,18 +95,13 @@ class TestTheWeek(Subscriptions):
         self.assertAlmostEqual(week["per_percent"], self.cost() / 5)
 
     def test_a_price_that_is_not_known_is_said_to_be(self):
-        """A guessed price stood on the card as a real one, and a host with no
-        price at all was left out as if it had not been used."""
+        """A guessed price stood on the card as a real one."""
         self.write("a.jsonl", self.call("m1", 60), self.call("m2", 60, model="claude-nova-9"))
-        path = os.path.join(self.tmp, "calls.jsonl")
-        with open(path, "w") as f:
-            f.write(json.dumps({"id": "e1", "timestamp": iso(self.now - 60), "provider": "nobody",
-                                "model": "mystery-1", "input": 1000, "output": 500}) + "\n")
-        plan, host = json.loads(cli("--summary-json", "--import", path))["subscriptions"]
+        self.signed_in(answer(self.now))
+        plan, = self.found()
         self.assertEqual({m["name"]: m["price"] for m in plan["week"]["models"]},
                          {"claude-opus-5": "table", "claude-nova-9": "estimated"})
         self.assertEqual(plan["week"]["notes"], ["Includes estimated prices"])
-        self.assertEqual((host["week"]["priced"], host["week"]["models"][0]["price"]), (False, "none"))
         shown = cli("--subscriptions")
         self.assertIn("Includes estimated prices", shown)
 
@@ -162,6 +157,7 @@ class TestTheWeek(Subscriptions):
         missing from the total above them."""
         names = ["claude-opus-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001", "claude-opus-4-8", "claude-sonnet-5"]
         self.write("a.jsonl", *(self.call(f"m{i}", 60, model=m) for i, m in enumerate(names)))
+        self.signed_in(answer(self.now))
         week = self.found()[0]["week"]
         self.assertEqual(len(week["top"]), 4)
         self.assertAlmostEqual(sum(m["total"] for m in week["top"]), week["total"])
@@ -207,6 +203,21 @@ class TestAccounts(Subscriptions):
         home = self.second()
         self.signed_in(answer(self.now), who="one", config=os.path.join(home, ".claude-work"))
         self.assertEqual([s["id"] for s in self.found()], ["claude-code"])
+
+    def test_a_plan_in_use_is_not_hidden_by_how_its_folders_stand(self):
+        """One login in two folders was judged by the first one's reading alone, so a fresh one in the
+        second showed no plan. A second Codex account went at the end of its week, and the first stayed."""
+        def one(asof, who="", home=""):
+            return {"reading": asof and {"plan": "", "asof": asof, "own_percent": None, "limits": [
+                {"name": "Week", "percent": 5, "resets_at": asof + 60, "span": WEEK}]}, "who": who, "weeks": [], "home": home}
+        old, fresh = self.now - 40 * 86400, self.now - 30
+        for first in (None, old):
+            got, = tm.subscriptions({}, {"claude-code": one(first, "a"), "claude-code:~/.claude-work": one(fresh, "a", "~/.claude-work")}, self.now)
+            self.assertEqual((got["id"], got["asof"]), ("claude-code", fresh))
+        work, week = "codex:~/.codex-work", {"codex:~/.codex-work": one(self.now - 9 * 86400, home="~/.codex-work")}
+        used = {((self.now - 9 * 86400) // tm.SLOT_SECONDS, work, "gpt-6-astra", "table"): 1.0}
+        self.assertEqual([x["id"] for x in tm.subscriptions(used, week, self.now)], [work])
+        self.assertEqual(tm.subscriptions({}, week, self.now), [])  # a copy, with no call of its own
 
     def test_a_copy_of_the_folder_takes_nothing_from_the_plan(self):
         """A backup of ~/.claude ends sooner than the session carried on since,
@@ -284,16 +295,19 @@ class TestAccounts(Subscriptions):
         self.assertNotIn("0f8c-account", kept)
         self.assertEqual(stat.S_IMODE(os.stat(tm.LIMITS_CACHE).st_mode), 0o600)
 
-    def test_a_host_is_listed_for_what_it_served(self):
-        """OpenRouter's Kimi is priced as Moonshot's, but it is OpenRouter
-        that was paid. It has no limits, so its week is the last 7 days."""
+    def test_only_a_plan_whose_limit_was_read_is_listed(self):
+        """OpenRouter had a logo beside the plans, with an empty ring: it is
+        paid by the call, so nothing says how much of it is left. So is a
+        Claude folder used with an API key."""
         path = os.path.join(self.tmp, "calls.jsonl")
         with open(path, "w") as f:
-            f.write(json.dumps({"id": "e1", "timestamp": iso(self.now - 60), "provider": "openrouter",
-                                "model": "moonshotai/kimi-k3", "input": 1000, "output": 500}) + "\n")
-        one, = json.loads(cli("--summary-json", "--import", path))["subscriptions"]
-        self.assertEqual((one["name"], one["limits"], one["week"]["end"]), ("OpenRouter", [], None))
-        self.assertGreater(one["week"]["total"], 0)
+            for provider, model in (("openrouter", "moonshotai/kimi-k3"), ("xai", "grok-4.7")):
+                f.write(json.dumps({"id": provider, "timestamp": iso(self.now - 60), "provider": provider,
+                                    "model": model, "input": 1000, "output": 500}) + "\n")
+        self.write("a.jsonl", self.call("m1", 60))
+        self.assertEqual(json.loads(cli("--summary-json", "--import", path))["subscriptions"], [])
+        self.signed_in(answer(self.now))
+        self.assertEqual([one["id"] for one in self.found()], ["claude-code"])
 
 
 class TestAsking(Subscriptions):
@@ -320,13 +334,16 @@ class TestAsking(Subscriptions):
         self.assertEqual(self.asked("--limits"), 1)
 
     def test_an_answer_of_another_shape_ends_nothing(self):
-        """The request is undocumented, so any part of the answer can change."""
+        """The request is undocumented, so any part of the answer can change. A plan already read keeps
+        its place when it does."""
         self.write("a.jsonl", self.call("m1", 60))
         for rates in (None, [], {"limits": 5}, {"limits": [None, {"kind": []}, {"kind": "session", "percent": "9"}]},
-                      answer(self.now, seven_day_breakdown={"rows": 3}),
-                      answer(self.now, limits=[{"kind": "weekly_all", "percent": 5, "resets_at": "9999-12-31T23:59:59Z"}]),
-                      answer(self.now, limits=[
-                          {"kind": "weekly_scoped", "percent": 1, "scope": {"model": "x"}}])):
+                      answer(self.now, limits=[{"kind": "weekly_scoped", "percent": 1, "scope": {"model": "x"}}]),
+                      answer(self.now, seven_day_breakdown={"rows": 3})):
+            self.signed_in(rates)
+            self.assertEqual(self.found(), [], rates)
+        for rates in (answer(self.now, limits=[{"kind": "weekly_all", "percent": 5, "resets_at": "9999-12-31T23:59:59Z"}]),
+                      None):
             self.signed_in(rates)
             self.assertAlmostEqual(self.found()[0]["week"]["total"], self.cost(), msg=str(rates))
 
@@ -416,12 +433,18 @@ class TestGrok(Subscriptions):
         self.assertAlmostEqual(one["week"]["per_percent"], 4.0 / 20)
 
     def test_a_week_that_has_ended_is_not_shown(self):
-        """Grok writes the limit only when it runs, so the last one can be of a week long over."""
+        """Grok writes the limit only when it runs, so the last one can be of a week long over. The
+        plan keeps its place and says so, used since or not: its logo went at the reset and came
+        back at the next run. After a month with no reading nothing shows it is still paid for."""
         self.logged(self.line(3 * 86400, 80, ends=-3600))
+        unused, = self.found()
+        self.assertEqual((unused["limits"], unused["waiting"]), ([], "Limit has reset, no new reading yet"))
         self.spent(1800)
         one, = self.found()
-        self.assertEqual((one["limits"], one["week"]["end"]), ([], None))
+        self.assertEqual((one["limits"], one["week"]["end"], one["waiting"]), ([], None, unused["waiting"]))
         self.assertEqual([(w["percent"], w["total"]) for w in one["weeks"]], [(80, 0.0)])
+        self.now += 29 * 86400
+        self.assertEqual(self.found(), [])
 
     def test_the_reading_outlives_the_line(self):
         """Grok trims its log, and with it the only place the limit is written."""
@@ -438,7 +461,7 @@ class TestGrok(Subscriptions):
             self.logged(self.line(60, 20, **config), json.dumps(
                 {"ts": 5, "msg": "billing: fetched credits config", "ctx": [1]}))
             self.spent(60)
-            self.assertEqual(self.found()[0]["limits"], [], config)
+            self.assertEqual(self.found(), [], config)
             self.assertEqual(limits.grok_logged([self.log]), [], config)
 
     def test_another_login_is_not_measured_against_the_last_ones_week(self):

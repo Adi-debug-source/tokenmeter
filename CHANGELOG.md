@@ -22,9 +22,31 @@
   screen's edge and in `--subscriptions`: the plan, how much is used, when it
   starts again, and what the same week would have cost, Grok's calls in Hermes
   included. Grok writes the figure to its log only when it runs, so the card
-  says how old it is, and drops it once that week is over.
+  says how old it is, and drops the figure once that week is over.
 - `grok-4.7-build-fast` is priced at twice `grok-4.7`, as Grok's own model
   list says.
+- **The card at the screen's edge is one shape.** The black tab grows into the
+  card round its logos, where the card used to hang off the tab by a join
+  that pinched when the two were nearly the same height. The logos stay
+  where they were, and the ones not open are dimmed.
+- **Only a plan whose limit can be read has a logo there**, and a place in
+  `--subscriptions`. OpenRouter, other hosts paid by the call and API-key use
+  have nothing left to show, so they are gone from both; their cost is in
+  every report as before.
+- A plan keeps its logo for a month after its limit was last read, unless you
+  sign out of it. When the
+  limit has started again and nothing has been read since, the card says so
+  and the ring is broken, so it is not taken for 0% used. `--summary-json`
+  gains a `waiting` key for it under `subscriptions`.
+- On the card, 1% used shows as a dot where it could not be seen, a long
+  model name no longer runs into its percentage, and new figures arriving
+  while the card opens no longer make it jump.
+- **Qwen 4 has a checked price table**: `qwen4-35b-a3b` and `qwen4-max`, at
+  Alibaba's international rates. `qwen/qwen4-35b-a3b` on OpenRouter, Hermes
+  Agent's calls included, was counted as $0 with a note to add a price; it is
+  now priced at its maker's rate, as other open-weight models are, whichever
+  host served it. Other Qwen models are still looked up online, and one the
+  lookup cannot price is counted at `qwen4-max`'s rate and marked estimated.
 
 ## 2.0.0, 26 December 2026
 

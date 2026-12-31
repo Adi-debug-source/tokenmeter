@@ -1,5 +1,5 @@
 // The beads: a logo for each subscription in use, on a small black tab that
-// joins the edge of the screen, and a card that grows out of it on touch.
+// joins the edge of the screen and grows into a card round them on touch.
 // Every figure and every time on the card is the engine's (subscriptions() in
 // tokenmeter.py); this file places and draws them.
 //
@@ -15,6 +15,8 @@ struct Subscription {
 
     let id, name, logo, plan, account, asOf: String
     let limits: [Limit]
+    /// Said in place of limits that have all ended with nothing read since.
+    let waiting: String
     let models: [Model]
     let total: Double
     let isPriced: Bool
@@ -37,6 +39,7 @@ struct Subscription {
         plan = json["plan"] as? String ?? ""
         account = json["account"] as? String ?? ""
         asOf = json["as_of"] as? String ?? ""
+        waiting = json["waiting"] as? String ?? ""
         limits = (json["limits"] as? [[String: Any]] ?? []).map {
             Limit(name: $0["name"] as? String ?? "", percent: $0["percent"] as? Int ?? 0, when: $0["when"] as? String ?? "")
         }
@@ -116,57 +119,42 @@ struct Place {
     }
 }
 
-/// One outline for the tab and the card. The tab runs from b0 to b1 along the
-/// edge and in as far as the card, which reaches in to `deep` and runs from v0
-/// to v1. flare is how far the tab spreads where it meets the edge; below zero
-/// the corners turn the other way and the tab is a loose pill, as while it is
-/// dragged.
+/// The one black shape, tab or card: it runs from v0 to v1 along the edge and
+/// reaches in to `deep`. An open card is the tab grown larger, with the beads
+/// inside it, so no join between the two can pinch at some height of card.
+/// flare is how far it spreads where it meets the edge; below zero the corners
+/// turn the other way and it is a loose pill, as while it is dragged.
 struct Outline {
-    var deep, v0, v1, b0, b1, flare: CGFloat
+    var deep, v0, v1, flare: CGFloat
 
-    static let corner: CGFloat = 14
-    static let inner: CGFloat = 9
+    /// A bead's radius and the room round it, so the tab's end follows the ring.
+    static let corner: CGFloat = BeadLayer.size / 2 + BeadsView.pad
 
     func path(_ place: Place, in area: NSRect, origin: CGPoint) -> CGPath {
         func at(_ u: CGFloat, _ v: CGFloat) -> CGPoint {
             let p = place.point(u, v, in: area)
             return CGPoint(x: p.x - origin.x, y: p.y - origin.y)
         }
-        func toward(_ a: CGPoint, _ b: CGPoint, _ by: CGFloat) -> CGPoint {
-            let length = hypot(b.x - a.x, b.y - a.y)
-            return length == 0 ? a : CGPoint(x: a.x + (b.x - a.x) * by / length, y: a.y + (b.y - a.y) * by / length)
-        }
         let path = CGMutablePath()
-        /// A quarter turn from the line's end to `end`, round the corner.
-        func turn(_ start: CGPoint, _ corner: CGPoint, _ end: CGPoint) {
-            let k: CGFloat = 0.5523
+        /// A quarter turn round `corner`. At k = 0.55 it is part of a circle; a
+        /// larger k eases into it, as the system's own corners do.
+        func turn(_ start: CGPoint, _ corner: CGPoint, _ end: CGPoint, _ k: CGFloat) {
+            path.addLine(to: start)
             path.addCurve(to: end,
                           control1: CGPoint(x: start.x + (corner.x - start.x) * k, y: start.y + (corner.y - start.y) * k),
                           control2: CGPoint(x: end.x + (corner.x - end.x) * k, y: end.y + (corner.y - end.y) * k))
         }
-        let foot = abs(flare)
-        path.move(to: at(0, b0 - flare))
-        turn(at(0, b0 - flare), at(0, b0), at(foot, b0))
-        let inward = Outline.inner, outward = Outline.corner
-        // Where the card meets the tab. A card that has all but closed takes
-        // the tab's place, so its corners become the tab's.
-        let u1 = min(BeadsView.depth, deep - 30), u2 = deep
-        let corners: [(CGPoint, CGFloat)] = [
-            (at(u1, b0), v0 < b0 ? inward : outward), (at(u1, v0), v0 < b0 ? outward : inward),
-            (at(u2, v0), outward), (at(u2, v1), outward),
-            (at(u1, v1), v1 > b1 ? outward : inward), (at(u1, b1), v1 > b1 ? inward : outward),
-        ]
-        for (i, (corner, radius)) in corners.enumerated() {
-            let before = i == 0 ? at(foot, b0) : corners[i - 1].0
-            let after = i == corners.count - 1 ? at(foot, b1) : corners[i + 1].0
-            let r = min(radius, hypot(corner.x - before.x, corner.y - before.y) / 2,
-                        hypot(corner.x - after.x, corner.y - after.y) / 2)
-            let start = toward(corner, before, r)
-            path.addLine(to: start)
-            turn(start, corner, toward(corner, after, r))
-        }
-        path.addLine(to: at(foot, b1))
-        turn(at(foot, b1), at(0, b1), at(0, b1 + flare))
+        let foot = abs(flare), footTurn: CGFloat = flare > 0 ? 0.75 : 0.5523
+        // An eased corner of radius r starts 1.34 r away. Where there is less
+        // room it starts nearer and is rounder, and still cuts the corner off
+        // at the same place.
+        let reach = max(1, min(Self.corner * 1.34, deep - foot, (v1 - v0) / 2))
+        let k = (4 - 2.343 * min(1, Self.corner / reach)) / 3
+        path.move(to: at(0, v0 - flare))
+        turn(at(0, v0 - flare), at(0, v0), at(foot, v0), footTurn)
+        turn(at(deep - reach, v0), at(deep, v0), at(deep, v0 + reach), k)
+        turn(at(deep, v1 - reach), at(deep, v1), at(deep - reach, v1), k)
+        turn(at(foot, v1), at(0, v1), at(0, v1 + flare), footTurn)
         path.closeSubpath()
         return path
     }
@@ -178,7 +166,7 @@ struct Outline {
 struct OutlineMotion {
     static let stiffness: CGFloat = 187, damping: CGFloat = 24.6
     private static let length = 0.7, frames = 42
-    private static let numbers: [WritableKeyPath<Outline, CGFloat>] = [\.deep, \.v0, \.v1, \.b0, \.b1, \.flare]
+    private static let numbers: [WritableKeyPath<Outline, CGFloat>] = [\.deep, \.v0, \.v1, \.flare]
 
     private var from: Outline, speed: Outline
     let to: Outline
@@ -187,7 +175,7 @@ struct OutlineMotion {
     init(at outline: Outline) {
         from = outline
         to = outline
-        speed = Outline(deep: 0, v0: 0, v1: 0, b0: 0, b1: 0, flare: 0)
+        speed = Outline(deep: 0, v0: 0, v1: 0, flare: 0)
     }
 
     init(from last: OutlineMotion, to goal: Outline) {
@@ -209,7 +197,7 @@ struct OutlineMotion {
 
     /// The outline drawn afresh for each frame. Left to turn one path into
     /// another, Core Animation moves each corner straight to its new place,
-    /// and those where the card meets the tab cross and bulge on the way.
+    /// and the rounding is lost on the way.
     func animation(_ path: (Outline) -> CGPath) -> CAKeyframeAnimation {
         let animation = CAKeyframeAnimation(keyPath: "path")
         animation.values = (0...Self.frames).map { path(state(after: Self.length * Double($0) / Double(Self.frames)).0) }
@@ -254,7 +242,7 @@ enum BeadStyle {
             }
         }
         let tint = colour(of: one.logo)
-        let symbols = ["claude": "asterisk", "openai": "terminal", "openrouter": "arrow.triangle.branch"]
+        let symbols = ["claude": "asterisk", "openai": "terminal"]
         if let name = symbols[one.logo],
            let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                .withSymbolConfiguration(.init(pointSize: size * 0.66, weight: .semibold)) {
@@ -280,7 +268,7 @@ enum BeadStyle {
 /// One subscription's figures. As tall as what it has to say.
 final class CardView: NSView {
     static let width: CGFloat = 250
-    private static let margin = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+    private static let margin = NSEdgeInsets(top: 13, left: 16, bottom: 13, right: 16)
     private static let row: CGFloat = 18
 
     private enum Line {
@@ -306,7 +294,8 @@ final class CardView: NSView {
         var lines: [Line] = [.title(one.name, [one.plan, one.account].filter { !$0.isEmpty }.joined(separator: ", "))]
         lines += one.limits.map { .limit($0, BeadStyle.colour(at: $0.percent, of: one.logo)) }
         if !one.asOf.isEmpty && !one.limits.isEmpty { lines.append(.note("as of \(one.asOf)")) }
-        if !one.limits.isEmpty { lines.append(.rule) }
+        if !one.waiting.isEmpty { lines.append(.note(one.waiting)) }
+        if !one.limits.isEmpty || !one.waiting.isEmpty { lines.append(.rule) }
         lines.append(.amount(one.followsReset ? "API price, this week" : "API price, last 7 days", "", one.isPriced ? money(one.total) : "no price", true))
         lines += one.models.map {
             $0.isPriced ? .amount($0.name, String(format: "%.0f%%", $0.share * 100), money($0.total), false)
@@ -342,14 +331,15 @@ final class CardView: NSView {
                 BeadStyle.faint.setFill()
                 NSBezierPath(roundedRect: bar, xRadius: 2, yRadius: 2).fill()
                 colour.setFill()
-                let used = NSRect(x: bar.minX, y: bar.minY, width: bar.width * CGFloat(min(100, limit.percent)) / 100, height: 4)
-                NSBezierPath(roundedRect: used, xRadius: 2, yRadius: 2).fill()
+                // Anything used at all is a dot at least, or 1% looks like none.
+                let part = limit.percent > 0 ? max(4, bar.width * CGFloat(min(100, limit.percent)) / 100) : 0
+                NSBezierPath(roundedRect: NSRect(x: bar.minX, y: bar.minY, width: part, height: 4), xRadius: 2, yRadius: 2).fill()
             case .rule:
                 BeadStyle.faint.setFill()
                 NSRect(x: left, y: y + 4, width: right - left, height: 1).fill()
             case let .amount(what, share, amount, leads):
                 let colour = leads ? BeadStyle.ink : BeadStyle.dim
-                text(what, at: left, y, bold: leads, colour: colour, upTo: right - (share.isEmpty ? 76 : 104))
+                text(what, at: left, y, bold: leads, colour: colour, upTo: right - (share.isEmpty ? 76 : 114))
                 text(share, endingAt: right - 72, y, colour: colour)
                 text(amount, endingAt: right, y, bold: leads, colour: colour)
             case let .note(words):
@@ -393,7 +383,7 @@ final class BeadLayer: CALayer {
         let circle = CGMutablePath()
         circle.addArc(center: CGPoint(x: Self.size / 2, y: Self.size / 2), radius: Self.size / 2 - 2,
                       startAngle: .pi / 2, endAngle: -.pi * 1.5, clockwise: true)
-        func ring(_ colour: NSColor, to end: CGFloat) {
+        func ring(_ colour: NSColor, to end: CGFloat, dashes: [NSNumber]? = nil) {
             let ring = CAShapeLayer()
             ring.path = circle
             ring.fillColor = nil
@@ -401,10 +391,12 @@ final class BeadLayer: CALayer {
             ring.lineCap = .round
             ring.strokeColor = colour.cgColor
             ring.strokeEnd = end
+            ring.lineDashPattern = dashes
             ring.contentsScale = scale
             addSublayer(ring)
         }
-        ring(BeadStyle.faint, to: 1)
+        // Broken when what is used is not known, so it is not taken for 0%.
+        ring(BeadStyle.faint, to: 1, dashes: one.tightest == nil ? [1, 4.445] : nil)
         if let used = one.tightest, used > 0 {
             ring(BeadStyle.colour(at: used, of: one.logo), to: min(1, CGFloat(used) / 100))
         }
@@ -446,9 +438,11 @@ final class BeadsPanel: NSPanel {
 final class BeadsView: NSView {
     private static let pitch = BeadLayer.size + 4
     /// From the edge to a bead, and round the beads.
-    private static let pad: CGFloat = 5
+    static let pad: CGFloat = 5
     static let depth = BeadLayer.size + pad * 2
-    private static let flare: CGFloat = 8
+    private static let flare: CGFloat = 14
+    /// The least it may leave clear at the end of an edge, its flare included.
+    private static let end = flare + 4
     /// Room for the shadow.
     private static let room: CGFloat = 32
     private static let openAfter = 0.09, switchAfter = 0.06, closeAfter = 0.38
@@ -468,7 +462,7 @@ final class BeadsView: NSView {
     private var home = CGPoint.zero
     private var chosen = 0
     private var isOpen = false
-    private var motion = OutlineMotion(at: Outline(deep: 0, v0: 0, v1: 0, b0: 0, b1: 0, flare: 0))
+    private var motion = OutlineMotion(at: Outline(deep: 0, v0: 0, v1: 0, flare: 0))
     private var drag: (from: CGPoint, grip: CGVector, moving: Bool)?
     private var pending: (goal: Int?, work: DispatchWorkItem)?
     private var monitors: [Any] = []
@@ -538,7 +532,8 @@ final class BeadsView: NSView {
         beads = subscriptions.map { BeadLayer($0, scale: scale) }
         beads.forEach { beadsView.layer?.addSublayer($0) }
         layOut()
-        settle(animated: false)
+        // New figures can come while the card is still opening.
+        settle(animated: false, shape: isOpen)
     }
 
     // MARK: Places
@@ -568,37 +563,35 @@ final class BeadsView: NSView {
     /// Along the edge: the beads' own run, kept on the screen.
     private var run: ClosedRange<CGFloat> {
         let length = CGFloat(subscriptions.count) * Self.pitch - 4, whole = place.length(in: area)
-        let ends = Self.pad + Self.flare + 4
+        let ends = Self.pad + Self.end
         let start = max(ends, min(whole * place.along - length / 2, whole - ends - length))
         return start...(start + length)
     }
 
     private var tab: ClosedRange<CGFloat> { (run.lowerBound - Self.pad)...(run.upperBound + Self.pad) }
 
-    /// A card's u and v, beside the beads and kept on the screen.
-    private func cardSpan(_ index: Int) -> (u: ClosedRange<CGFloat>, v: ClosedRange<CGFloat>) {
+    /// The open shape's run along the edge: as long as the card or the tab,
+    /// about the beads' middle and kept on the screen.
+    private func openRun(_ index: Int) -> ClosedRange<CGFloat> {
         let size = cards[index].frame.size
+        let long = max(place.edge.isUpright ? size.height : size.width, tab.upperBound - tab.lowerBound)
+        let middle = (tab.lowerBound + tab.upperBound) / 2
+        let start = max(Self.end, min(middle - long / 2, place.length(in: area) - Self.end - long))
+        return start...(start + long)
+    }
+
+    /// A card's u and v: past the beads, in the middle of the open shape.
+    private func cardSpan(_ index: Int) -> (u: ClosedRange<CGFloat>, v: ClosedRange<CGFloat>) {
+        let size = cards[index].frame.size, run = openRun(index)
         let long = place.edge.isUpright ? size.height : size.width, deep = place.edge.isUpright ? size.width : size.height
-        let middle = (run.lowerBound + run.upperBound) / 2, end = place.length(in: area) - 8
-        var start = max(8, min(middle - long / 2, end - long))
-        // One that nearly meets the end of the tab is brought level with it.
-        if abs(start - tab.lowerBound) < 10 { start = tab.lowerBound }
-        else if abs(start + long - tab.upperBound) < 10 { start = tab.upperBound - long }
+        let start = ((run.lowerBound + run.upperBound - long) / 2).rounded()
         return (Self.depth...(Self.depth + deep), start...(start + long))
     }
 
     private var outline: Outline {
-        if drag?.moving == true {
-            return Outline(deep: Self.depth, v0: tab.lowerBound, v1: tab.upperBound,
-                           b0: tab.lowerBound, b1: tab.upperBound, flare: -Outline.corner)
-        }
-        guard isOpen else {
-            return Outline(deep: Self.depth, v0: tab.lowerBound, v1: tab.upperBound,
-                           b0: tab.lowerBound, b1: tab.upperBound, flare: Self.flare)
-        }
-        let card = cardSpan(chosen)
-        return Outline(deep: card.u.upperBound, v0: card.v.lowerBound, v1: card.v.upperBound,
-                       b0: tab.lowerBound, b1: tab.upperBound, flare: Self.flare)
+        let isLoose = drag?.moving == true, run = isOpen && !isLoose ? openRun(chosen) : tab
+        return Outline(deep: isOpen && !isLoose ? cardSpan(chosen).u.upperBound : Self.depth,
+                       v0: run.lowerBound, v1: run.upperBound, flare: isLoose ? -Outline.corner : Self.flare)
     }
 
     /// Puts the window and everything in it where the place says, unmoving.
@@ -606,8 +599,8 @@ final class BeadsView: NSView {
         area = Place.area(of: screen)
         let spans = cards.indices.map(cardSpan)
         let deep = spans.map(\.u.upperBound).max() ?? Self.depth
-        let from = min(tab.lowerBound, spans.map(\.v.lowerBound).min() ?? .infinity) - Self.room
-        let to = max(tab.upperBound, spans.map(\.v.upperBound).max() ?? 0) + Self.room
+        let runs = [tab] + cards.indices.map(openRun)
+        let from = runs.map(\.lowerBound).min()! - Self.room, to = runs.map(\.upperBound).max()! + Self.room
         // Ends at the edge, which cuts the outline off there and leaves no line.
         let frame = place.rect(u: 0...(deep + Self.room), v: from...to, in: area)
         panel.setFrame(frame, display: false)
@@ -636,6 +629,7 @@ final class BeadsView: NSView {
             element.setAccessibilityParent(self)
             element.setAccessibilityLabel([one.name, one.plan, one.account].filter { !$0.isEmpty }.joined(separator: " "))
             element.setAccessibilityValue((one.limits.map { "\($0.name) \($0.percent)% used, \($0.when)" }
+                + (one.waiting.isEmpty ? [] : [one.waiting])
                 + ["\(one.isPriced ? money(one.total) : "no price") at API rates \(one.followsReset ? "this week" : "in the last 7 days")"]
                 + one.notes).joined(separator: "; "))
             element.setAccessibilityFrameInParentSpace(bead.frame)
@@ -646,19 +640,22 @@ final class BeadsView: NSView {
     // MARK: Moving
 
     /// Brings the drawing to what is open and chosen now, from wherever it is.
-    private func settle(animated: Bool) {
-        let moves = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    /// shape says whether the black shape moves there, if not as the rest does.
+    private func settle(animated: Bool, shape glides: Bool? = nil) {
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let moves = animated && !still, flows = (glides ?? animated) && !still
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let path = { [place, area, home] (outline: Outline) in outline.path(place, in: area, origin: home) }
-        motion = moves ? OutlineMotion(from: motion, to: outline) : OutlineMotion(at: outline)
+        motion = flows ? OutlineMotion(from: motion, to: outline) : OutlineMotion(at: outline)
         for layer in [shape, clip] {
             layer.path = path(outline)
-            if moves { add(motion.animation(path), to: layer, "path") } else { layer.removeAnimation(forKey: "path") }
+            if flows { add(motion.animation(path), to: layer, "path") } else { layer.removeAnimation(forKey: "path") }
         }
         change(shape, "shadowOpacity", to: isOpen ? 0.45 : 0, moves)
         for (i, bead) in beads.enumerated() {
-            change(bead, "transform.scale", to: !isOpen ? 1 : i == chosen ? 1.1 : 0.92, moves)
+            change(bead, "transform.scale", to: isOpen && i == chosen ? 1.1 : 1, moves)
+            change(bead, "opacity", to: isOpen && i != chosen ? 0.6 : 1, moves)
         }
         for (i, card) in cards.enumerated() {
             guard let layer = card.layer else { continue }
@@ -766,8 +763,8 @@ final class BeadsView: NSView {
             return
         }
         guard isOpen else { return stopWatching() }
-        let card = cardSpan(chosen), near: CGFloat = 14
-        if u > -2, u < card.u.upperBound + near, v > card.v.lowerBound - near, v < card.v.upperBound + near {
+        let run = openRun(chosen), near: CGFloat = 14
+        if u > -2, u < outline.deep + near, v > run.lowerBound - near, v < run.upperBound + near {
             cancelPending()
         } else {
             plan(nil, after: Self.closeAfter)
