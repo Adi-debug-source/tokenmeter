@@ -16,6 +16,9 @@ struct Subscription {
     struct Model { let name: String; let total: Double; let share: Double; let isPriced: Bool }
 
     let id, name, logo, plan, account, asOf: String
+    /// "plan", "credit" or "call", what tells it from another of its kind, and
+    /// why it is not shown until it is chosen ("" when it is).
+    let kind, about, leftOut: String
     let limits: [Limit]
     let credit: [Credit]
     /// Said in place of limits that have all ended with nothing read since.
@@ -43,6 +46,9 @@ struct Subscription {
         account = json["account"] as? String ?? ""
         asOf = json["as_of"] as? String ?? ""
         waiting = json["waiting"] as? String ?? ""
+        kind = json["kind"] as? String ?? "plan"
+        about = json["about"] as? String ?? ""
+        leftOut = json["left_out"] as? String ?? ""
         limits = (json["limits"] as? [[String: Any]] ?? []).map {
             Limit(name: $0["name"] as? String ?? "", percent: $0["percent"] as? Int ?? 0, when: $0["when"] as? String ?? "")
         }
@@ -62,6 +68,34 @@ struct Subscription {
             ($0["total"] as? Double ?? 0, $0["percent"] as? Int ?? 0)
         }
         shared = json["shared"] as? Bool ?? false
+    }
+}
+
+/// Which logos the user has switched on or off, by id. Only what was chosen is
+/// kept, so everything else goes by the engine's rule, and an account that
+/// goes away and comes back finds its choice. A test runs this part alone
+/// (TestTheWidgetsList), so it uses nothing but Foundation.
+struct Choices {
+    static let key = "beadsChosen"
+    private(set) var saved: [String: Bool]
+
+    /// As it was saved. Anything in it that is not a yes or a no is dropped.
+    init(_ stored: Any?) {
+        saved = (stored as? [String: Any] ?? [:]).compactMapValues { $0 as? Bool }
+    }
+
+    func shows(_ id: String, leftOut: String) -> Bool { saved[id] ?? leftOut.isEmpty }
+
+    /// Off is always kept. On is kept only where the engine leaves it out:
+    /// kept for a plan in use, it would hold it there long after it had ended.
+    mutating func choose(_ id: String, _ on: Bool, leftOut: String) {
+        saved[id] = on && leftOut.isEmpty ? nil : on
+    }
+
+    /// Drops the "on" of any that the engine no longer leaves out, for the
+    /// same reason.
+    mutating func settle(_ found: [(id: String, leftOut: String)]) {
+        for one in found where one.leftOut.isEmpty && saved[one.id] == true { saved[one.id] = nil }
     }
 }
 
@@ -266,6 +300,17 @@ enum BeadStyle {
         return NSImage(size: NSSize(width: size, height: size), flipped: false) { box in
             let s = letter.size()
             letter.draw(at: NSPoint(x: box.midX - s.width / 2, y: box.midY - s.height / 2))
+            return true
+        }
+    }
+
+    /// The mark on a black disc, as it looks at the edge, for the list of them.
+    static func disc(for one: Subscription, size: CGFloat) -> NSImage {
+        let mark = mark(for: one, size: size * 0.64)
+        return NSImage(size: NSSize(width: size, height: size), flipped: false) { box in
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: box).fill()
+            mark.draw(in: box.insetBy(dx: size * 0.18, dy: size * 0.18))
             return true
         }
     }
@@ -491,6 +536,11 @@ final class BeadsView: NSView {
     private var pending: (goal: Int?, work: DispatchWorkItem)?
     private var monitors: [Any] = []
     private var tracking: NSTrackingArea?
+    private var menuIsOpen = false
+
+    /// The menu of a right click: the one to hide, and the list of them all.
+    var hide: (Subscription) -> Void = { _ in }
+    var openList: () -> Void = {}
 
     init() {
         super.init(frame: .zero)
@@ -526,7 +576,9 @@ final class BeadsView: NSView {
     func show(_ found: [Subscription]) {
         let id = subscriptions.indices.contains(chosen) ? subscriptions[chosen].id : ""
         subscriptions = found
-        chosen = found.firstIndex { $0.id == id } ?? 0
+        let at = found.firstIndex { $0.id == id }
+        chosen = at ?? 0
+        if at == nil { isOpen = false }
         guard !found.isEmpty else {
             isOpen = false
             drag = nil
@@ -657,6 +709,11 @@ final class BeadsView: NSView {
                 + ["\(one.isPriced ? money(one.total) : "no price") at API rates \(one.followsReset ? "this week" : "in the last 7 days")"]
                 + one.notes).joined(separator: "; "))
             element.setAccessibilityFrameInParentSpace(bead.frame)
+            // What a right click does, for those who cannot make one.
+            element.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: Self.hiding(one)) { [weak self] in
+                self?.hide(one)
+                return true
+            }])
             return element
         })
     }
@@ -777,11 +834,11 @@ final class BeadsView: NSView {
     }
 
     private func look() {
-        guard drag == nil, !subscriptions.isEmpty else { return }
+        guard drag == nil, !menuIsOpen, !subscriptions.isEmpty else { return }
         let (u, v) = place.position(of: NSEvent.mouseLocation, in: area)
         let slack: CGFloat = isOpen ? 4 : 0
         if u > -2, u < Self.depth, v > tab.lowerBound - slack, v < tab.upperBound + slack {
-            let bead = max(0, min(subscriptions.count - 1, Int((v - run.lowerBound + 2) / Self.pitch)))
+            let bead = bead(at: v)
             if isOpen && bead == chosen { cancelPending() }
             else { plan(bead, after: isOpen ? Self.switchAfter : Self.openAfter) }
             return
@@ -795,11 +852,44 @@ final class BeadsView: NSView {
         }
     }
 
+    private func bead(at v: CGFloat) -> Int { max(0, min(subscriptions.count - 1, Int((v - run.lowerBound + 2) / Self.pitch))) }
+
+    private static func hiding(_ one: Subscription) -> String {
+        "Hide \(one.name)" + (one.account.isEmpty ? "" : " (\(one.account))")
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        let (u, v) = place.position(of: panel.convertPoint(toScreen: event.locationInWindow), in: area)
+        let isOnTab = u < Self.depth && tab.contains(v)
+        guard drag == nil, isOnTab || isOpen, !subscriptions.isEmpty else { return }
+        let one = subscriptions[isOnTab ? bead(at: v) : chosen]
+        let menu = NSMenu()
+        for (title, action) in [(Self.hiding(one), #selector(hideOne)), ("Choose What\u{2019}s Shown\u{2026}", #selector(chooseShown))] {
+            let row = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            row.target = self
+            row.representedObject = one
+        }
+        menu.insertItem(.separator(), at: 1)
+        // The card stays as it is while the pointer is on the menu.
+        cancelPending()
+        menuIsOpen = true
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        menuIsOpen = false
+        look()
+    }
+
+    @objc private func hideOne(_ sender: NSMenuItem) {
+        if let one = sender.representedObject as? Subscription { hide(one) }
+    }
+
+    @objc private func chooseShown() { openList() }
+
     // MARK: Dragging
 
     private var middle: CGPoint { place.point(Self.depth / 2, (run.lowerBound + run.upperBound) / 2, in: area) }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
         let p = NSEvent.mouseLocation, (u, v) = place.position(of: p, in: area)
         guard u < Self.depth, tab.contains(v) else { return }
         drag = (p, CGVector(dx: p.x - middle.x, dy: p.y - middle.y), false)

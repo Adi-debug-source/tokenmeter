@@ -56,7 +56,7 @@ from pricing import TABLES
 from pricing import anthropic as _anthropic
 from pricing.names import NAMES
 
-__version__ = "2.2.0"
+__version__ = "2.3.0"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -3866,18 +3866,19 @@ def follow_week(weeks: list, reading: dict, who: str) -> None:
         weeks.append({"who": who, "start": end - WEEK, "end": end, "percent": percent})
 
 
-def read_limits(ask: bool, now: float) -> dict:
+def read_limits(ask: bool, now: float, credit: bool = True) -> dict:
     """Every Claude and Codex account whose logs this run reads, xAI's plan as
     Grok Build logs it, and OpenRouter's credit as Hermes Agent gives it, with
     the newest limits of each: {subscription: {"reading", "who", "asked", "weeks", "home"}}. ask starts Claude
-    Code and Hermes for them, at most every LIMITS_TTL seconds and never offline."""
+    Code and Hermes for them, at most every LIMITS_TTL seconds and never offline;
+    Hermes not without credit."""
     saved, out = _saved_limits(), {}
     was = json.dumps(saved)
     asking = None
     if hermes_agent.NAME in active_adapters(every=True):
         one = out[OPENROUTER] = saved.get(OPENROUTER) or {"reading": None, "who": "", "asked": 0.0, "weeks": []}
         answers = one["reading"] and now - one["reading"]["asof"] < 86400
-        if ask and ONLINE_LOOKUP[0] and not 0 <= now - one["asked"] < (LIMITS_TTL if answers else CREDIT_RETRY):
+        if ask and credit and ONLINE_LOOKUP[0] and not 0 <= now - one["asked"] < (LIMITS_TTL if answers else CREDIT_RETRY):
             out[OPENROUTER] = one = dict(one, asked=now)
             # Beside Claude Code, so the menu waits for the slower of the two.
             asking = threading.Thread(target=lambda: one.update(reading=limits.openrouter_asked(now) or one["reading"]))
@@ -3987,13 +3988,57 @@ def credit_lines(credit: dict) -> list:
     return lines
 
 
-def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = False) -> list:
-    """Every subscription in use, as the menu bar app's beads and
-    --subscriptions show it: its limits, what its week so far would have cost
-    at API rates and by which models, and its weeks before.
+# Hosts with no price table of their own, by the ids OpenCode and Kilo Code use.
+HOST_NAMES = {"openrouter": "OpenRouter", "github-copilot": "GitHub Copilot", "moonshotai": "Moonshot AI",
+              "kimi-for-coding": "Kimi Code", "opencode": "OpenCode Zen", "amazon-bedrock": "Amazon Bedrock",
+              "google-vertex": "Google Vertex AI", "zai-coding-plan": "Z.ai Coding Plan"}
 
-    One is listed only if what is left of it has been read, and in the last
-    month: its limits, or the credit paid in, in "credit". Limits that have all
+
+def host_name(host: str) -> str:
+    """A host as a person writes it, or its id with a capital and no hyphens."""
+    name = HOST_NAMES.get(host) or display_name("provider", host)
+    return name if name != host else (host[:1].upper() + host[1:]).replace("-", " ")
+
+
+# True whether or not it has been switched on, so a row reads the same after.
+WHY_LEFT_OUT = {
+    "copy": "May be a copy: nothing has been run from this folder.",
+    "old": "Not read for over a month.",
+    "none": "Cost only: nothing says how much is left.",
+    "credit": "No credit read yet."}
+
+
+def _about(source: str, one: dict, card: dict) -> str:
+    """What tells an account from another of its kind: its folder and how much
+    of it is used or left. "" where only the cost is known, which the app
+    adds in its own currency."""
+    env, default = {claude_code.NAME: (claude_code.CONFIG_ENV, claude_code.DEFAULT_CONFIG),
+                    codex.NAME: ("CODEX_HOME", "~/.codex")}.get(source, ("", ""))
+    limit = next((x for x in card["limits"] if x["name"] == "Week"), next(iter(card["limits"]), None))
+    level = f"{limit['name'].replace('Week', 'week')} {limit['percent']}% used" if limit else card["waiting"].replace("L", "l", 1)
+    folder, user = one["home"] or os.environ.get(env) or default, os.path.expanduser("~")
+    if folder.startswith(os.path.join(user, "")):
+        folder = "~" + folder[len(user):]
+    if card["credit"]:
+        level = card["credit"][-1]["text"] + (f", as of {card['as_of']}" if card["as_of"] else "")
+    return " \u00b7 ".join(filter(None, [printable(folder), level]))
+
+
+def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = False) -> list:
+    """Every subscription in use, as --subscriptions shows it: those of
+    widget_list() that nothing leaves out."""
+    return [{k: v for k, v in one.items() if k not in ("kind", "about", "left_out")}
+            for one in widget_list(slots, accounts, now, every_week) if not one["left_out"]]
+
+
+def widget_list(slots: dict, accounts: dict, now: float, every_week: bool = False) -> list:
+    """Every plan, credit and host paid by the call that has something to show,
+    for the menu bar app's beads: its limits, what its week so far would have
+    cost at API rates and by which models, and its weeks before.
+
+    "left_out" says why one is not shown until it is chosen, and is "" for one
+    that is: what is left of it has been read, and in the last month, as its
+    limits, or the credit paid in, in "credit". Limits that have all
     ended with nothing read since are said to have, in "waiting". The week runs
     from the weekly reset; without one it is the last 7 days, and "end" is
     None. "shared" says the folder's calls include another account's, which
@@ -4016,12 +4061,23 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         return by
 
     out = []
+    hosts = sorted(key for key in calls if key.startswith("host:") and key not in accounts)
+    accounts = {**accounts, **{key: {"reading": None, "who": "", "weeks": [], "home": ""} for key in hosts}}
+    same.update(zip(hosts, hosts))
     for key in [k for k in accounts if same[k] == k]:
         one = accounts[key]
         reading = max((a["reading"] for k, a in accounts.items() if same[k] == key and a["reading"]),
                       key=lambda r: r["asof"], default=None)
-        if not reading or not (reading["limits"] or reading.get("credit")) or now - reading["asof"] > PLAN_KEPT:
-            continue
+        left_out = ""
+        if not reading or not (reading["limits"] or reading.get("credit")):
+            # OpenRouter is listed wherever Hermes is used, or switched off with
+            # nothing read it would leave no switch to turn it on by.
+            hermes = key == OPENROUTER and key not in hosts
+            if not hermes and not spent(key, now - PLAN_KEPT):
+                continue
+            left_out, reading = "credit" if hermes else "none", {"plan": "", "asof": None, "limits": [], "own_percent": None}
+        elif now - reading["asof"] > PLAN_KEPT:
+            left_out = "old"
         # A window that has ended says nothing about the one after it.
         live = [x for x in reading["limits"] if (x["resets_at"] or reading["asof"] + x["span"]) > now]
         mine = [w for w in one["weeks"] if w["who"] == one["who"]]
@@ -4035,7 +4091,7 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         # A further Codex folder with limits and no call of its own is a copy:
         # nothing says which account it is.
         if not calls[key] and one["home"] and not one["who"]:
-            continue
+            left_out = "copy"
         source, host = key.partition(":")[0], key[5:]
         part = reading["own_percent"] if source == claude_code.NAME else week and week["percent"]
         before = [w for w in mine if w["end"] <= now]
@@ -4044,17 +4100,20 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
         prices = {m["price"] for m in models}
         shared = any(w["who"] != one["who"] and w["end"] > start for w in one["weeks"])
         # Set against what was spent by the time the percentage was read.
-        read = sum(spent(key, start, reading["asof"] + SLOT_SECONDS).values()) if week else 0.0
-        out.append({
+        read = sum(spent(key, start, reading["asof"] + SLOT_SECONDS).values()) if week and reading["asof"] else 0.0
+        waiting = "" if live or not reading["limits"] else f"Limit{' has' if len(reading['limits']) == 1 else 's have'} reset, no new reading yet"
+        if waiting and left_out:
+            waiting = "Last read " + dt.datetime.fromtimestamp(reading["asof"]).strftime("%d %b %Y")
+        card = {
             "id": key,
             "name": {claude_code.NAME: "Claude", codex.NAME: "Codex"}.get(source)
-            or {OPENROUTER: "OpenRouter"}.get(key) or display_name("provider", host),
+            or host_name(host),
             "logo": {claude_code.NAME: "claude", codex.NAME: "openai"}.get(source, host),
             "plan": printable(reading["plan"]), "home": one["home"], "account": one["home"].partition("-")[2],
             "asof": reading["asof"],
             # Said only when the limits are old enough to matter.
             "as_of": (dt.datetime.fromtimestamp(reading["asof"]).strftime("%d %b %H:%M")
-                      if now - reading["asof"] > 2 * LIMITS_TTL else ""),
+                      if reading["asof"] and now - reading["asof"] > 2 * LIMITS_TTL else ""),
             "limits": [{"name": printable(x["name"]), "percent": int(x["percent"]), "resets_at": x["resets_at"],
                         "when": reset_text(x["name"], x["resets_at"], now)} for x in live],
             "week": {"start": start, "end": week and week["end"], "total": total,
@@ -4066,8 +4125,10 @@ def subscriptions(slots: dict, accounts: dict, now: float, every_week: bool = Fa
                       for w in (before if every_week else before[-1:])][::-1],
             "shared": shared,
             "credit": credit_lines(reading["credit"]) if reading.get("credit") else [],
-            "waiting": "" if live or not reading["limits"] else f"Limit{' has' if len(reading['limits']) == 1 else 's have'} reset, no new reading yet",
-        })
+            "waiting": waiting,
+        }
+        out.append(dict(card, kind="credit" if card["credit"] or left_out == "credit" else "plan" if reading["limits"] or source in (claude_code.NAME, codex.NAME) else "call",
+                        about=_about(source, one, card), left_out=WHY_LEFT_OUT.get(left_out, "")))
     return out
 
 
@@ -4115,7 +4176,7 @@ def print_subscriptions(found: list) -> None:
         print()
 
 
-def summary(ledger: bool = True, plan: float = 0.0, ask: bool = False) -> dict:
+def summary(ledger: bool = True, plan: float = 0.0, ask: bool = False, credit: bool = True) -> dict:
     """Everything the menu bar needs, from a single pass over the logs.
 
     Always today, the last 7 and 30 days and all time, in dollars with the
@@ -4128,7 +4189,7 @@ def summary(ledger: bool = True, plan: float = 0.0, ask: bool = False) -> dict:
     paths = transcripts()
     now, accounts = time.time(), {}
     # Beside the count, which takes about as long as Claude Code's answer.
-    reader = threading.Thread(target=lambda: accounts.update(read_limits(ask, now)))
+    reader = threading.Thread(target=lambda: accounts.update(read_limits(ask, now, credit)))
     reader.start()
     whole = settled_tally(paths)[0] if whole_history(ledger) else collect_views(paths, ledger=ledger)[0]
     overall, groups, _meta, unknown = whole.result()
@@ -4208,6 +4269,7 @@ def summary(ledger: bool = True, plan: float = 0.0, ask: bool = False) -> dict:
         "generated": dt.datetime.now().isoformat(timespec="seconds"),
         "plan": plan_value(groups, plan),
         "subscriptions": subscriptions(whole.slots, accounts, now),
+        "widget": widget_list(whole.slots, accounts, now),
     }
 
 
@@ -4958,6 +5020,7 @@ def build_parser() -> argparse.ArgumentParser:
     output.add_argument("--no-open", action="store_true",
                         help="with --html, write the dashboard without opening it")
     output.add_argument("--limits", action="store_true", help=argparse.SUPPRESS)
+    output.add_argument("--no-credit", action="store_true", help=argparse.SUPPRESS)
     output.add_argument("--summary-json", action="store_true",
                         help="everything the menu bar shows, as JSON: today, the last 7 "
                              "and 30 days, all time, models and notes")
@@ -5234,7 +5297,8 @@ def main(argv=None) -> None:
     # converts for itself, so the display currency plays no part here and a
     # mistyped TOKENMETER_CURRENCY cannot blank it.
     if args.summary_json:
-        print(json.dumps(summary(ledger=not args.no_ledger, plan=plan_price(args), ask=args.limits)))
+        print(json.dumps(summary(ledger=not args.no_ledger, plan=plan_price(args), ask=args.limits,
+                                 credit=not args.no_credit)))
         # After the output, and at most once a day: see daily_price_check().
         daily_price_check()
         return
