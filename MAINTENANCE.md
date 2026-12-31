@@ -774,10 +774,12 @@ on, which is what lets the engine start Claude Code.
 - **Only a choice is saved** (`Choices`, under `beadsChosen`), by the bead's
   id, which is the tool and its folder: a renamed folder is a new one. Off is
   always kept. On is kept only where the engine leaves one out, or a plan
-  switched off and on again would stay long after it had ended. An entry that
-  is not a yes or a no is dropped alone.
-- **OpenRouter switched off is not asked for** (`--no-credit`). Claude still
-  is, because its answers are also how past weeks are known.
+  switched off and on again would stay long after it had ended; it is dropped
+  once the engine no longer leaves that one out (`settle()`). An entry that is
+  not a yes or a no is dropped alone.
+- **OpenRouter switched off is not asked for** (`--no-credit`), and is listed
+  even with nothing read, or there would be no switch to turn it on by. Claude
+  is still asked, because its answers are also how past weeks are known.
 - **OpenRouter's credit comes from `hermes usage`**, as words, which are read
   strictly: any other wording gives no card (`TestCredit`). Check
   `--subscriptions` after a Hermes update. The 'API key quota' in it is a cap

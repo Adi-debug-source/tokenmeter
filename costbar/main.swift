@@ -179,6 +179,9 @@ func loadSnapshot(plan: String, limits: Bool, credit: Bool) -> Snapshot {
         // An engine that refuses the price, an older one among them, must not
         // cost the menu its figures.
         if !plan.isEmpty { return loadSnapshot(plan: "", limits: limits, credit: credit) }
+        // One from before 2.3.0 refuses --no-credit. It would ask for the
+        // credit that is switched off, so it is left to ask for nothing.
+        if !credit { return loadSnapshot(plan: "", limits: false, credit: true) }
         snap.failed = "no readable output"
         return snap
     }
@@ -694,9 +697,22 @@ final class PreferencesWindow: NSWindowController {
         }
         tokensSwitch.state = controller.showTokens ? .on : .off
         beadsSwitch.state = controller.showBeads ? .on : .off
+        let was = window?.frame.height
         choices.isHidden = !controller.showBeads
-        choices.show(controller.found, controller.choices, failed: snap.failed)
+        // Until the limits have been asked for once, the list would say of a
+        // plan that nothing says how much is left.
+        choices.show(controller.hasAsked ? controller.found : nil, controller.choices, failed: snap.failed)
+        window?.layoutIfNeeded()
+        if window?.frame.height != was { keepOnScreen() }
         showPlan()
+    }
+
+    /// The list grows the window downwards, which could take its end off the
+    /// screen. Its top is what must stay in reach.
+    private func keepOnScreen() {
+        guard let window = window, let free = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let low = max(window.frame.minY, free.minY)
+        window.setFrameOrigin(NSPoint(x: window.frame.minX, y: min(low, free.maxY - window.frame.height)))
     }
 
     /// The saved plan, unless the field is being typed in. Its own currency
@@ -779,7 +795,7 @@ final class PreferencesWindow: NSWindowController {
 /// logo at the screen's edge. The engine says what each is and why it leaves
 /// one out; the only words added here are for what the switches do.
 final class ChoicesList: NSStackView {
-    private static let groups = [("plan", "Plans"), ("credit", "Prepaid Credit"), ("call", "Paid by the Call")]
+    private static let groups = [("plan", "Plans"), ("credit", "Prepaid Credit"), ("call", "Cost Only")]
     /// Past this it scrolls, so the window still fits a small screen: the rest
     /// of it is about 540 points.
     private var tallest: CGFloat {
@@ -833,6 +849,8 @@ final class ChoicesList: NSStackView {
         // not take a switch from under the pointer or the keys.
         if laidOut != all.map({ $0.kind + $0.id }) {
             laidOut = all.map { $0.kind + $0.id }
+            let held = row.first { $0.value.isHeld }?.key
+            defer { if let held = held { row[held]?.hold() } }
             rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
             row = [:]
             for (kind, title) in Self.groups {
@@ -854,7 +872,8 @@ final class ChoicesList: NSStackView {
         let only = "This changes only what is at the screen\u{2019}s edge. Every cost, report and saved record still counts them all."
         said.stringValue = found == nil ? failed.map { "Your plans could not be read: \($0)." } ?? "Looking for your plans\u{2026}"
             : all.isEmpty ? "Nothing found yet. A plan is listed here once Claude Code, Codex, Grok or Hermes Agent has been used on this Mac."
-            : shown ? only : "Everything is switched off, so nothing is at the screen\u{2019}s edge. " + only
+            : shown ? only : (all.contains { choices.saved[$0.id] == false } ? "Everything is switched off, so nothing is at the screen\u{2019}s edge. "
+                : "None of these is at the screen\u{2019}s edge until you switch it on. ") + only
         scroll.isHidden = all.isEmpty
         rows.layoutSubtreeIfNeeded()
         let whole = rows.fittingSize.height, most = tallest
@@ -868,6 +887,15 @@ final class FlippedClipView: NSClipView {
     override var isFlipped: Bool { true }
 }
 
+/// Brings its row into sight when the keys reach it.
+final class RowSwitch: NSSwitch {
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        if let row = superview { row.scrollToVisible(row.bounds) }
+        return true
+    }
+}
+
 final class ChoiceRow: NSBox {
     private static let amber = NSColor(name: nil) {
         $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 0.85, green: 0.72, blue: 0.40, alpha: 1)
@@ -876,8 +904,11 @@ final class ChoiceRow: NSBox {
 
     private let choose: (Subscription, Bool) -> Void
     private let name = ChoiceRow.words("", small: false), about = ChoiceRow.words("", small: true), why = ChoiceRow.words("", small: true)
-    private let flip = NSSwitch()
+    private let flip = RowSwitch(), logo = NSImageView()
     private var one: Subscription?
+
+    var isHeld: Bool { window != nil && window?.firstResponder === flip }
+    func hold() { window?.makeFirstResponder(flip) }
 
     static func words(_ text: String, small: Bool) -> NSTextField {
         let field = NSTextField(wrappingLabelWithString: text)
@@ -907,17 +938,22 @@ final class ChoiceRow: NSBox {
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 2
-        for view in [text, flip] as [NSView] {
+        logo.setAccessibilityElement(false)
+        for view in [logo, text, flip] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             contentView!.addSubview(view)
         }
         let room = contentView!
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: width),
-            text.leadingAnchor.constraint(equalTo: room.leadingAnchor, constant: 11),
+            logo.leadingAnchor.constraint(equalTo: room.leadingAnchor, constant: 10),
+            logo.topAnchor.constraint(equalTo: room.topAnchor, constant: 10),
+            logo.widthAnchor.constraint(equalToConstant: 26),
+            logo.heightAnchor.constraint(equalToConstant: 26),
+            text.leadingAnchor.constraint(equalTo: logo.trailingAnchor, constant: 9),
             text.topAnchor.constraint(equalTo: room.topAnchor, constant: 7),
             text.bottomAnchor.constraint(equalTo: room.bottomAnchor, constant: -7),
-            text.widthAnchor.constraint(equalToConstant: width - 70),
+            text.widthAnchor.constraint(equalToConstant: width - 102),
             flip.trailingAnchor.constraint(equalTo: room.trailingAnchor, constant: -11),
             flip.centerYAnchor.constraint(equalTo: room.centerYAnchor)])
     }
@@ -925,6 +961,7 @@ final class ChoiceRow: NSBox {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func show(_ one: Subscription, _ choices: Choices) {
+        if self.one?.logo != one.logo { logo.image = BeadStyle.disc(for: one, size: 26) }
         self.one = one
         let on = choices.shows(one.id, leftOut: one.leftOut)
         let title = NSMutableAttributedString(string: one.name, attributes: [
@@ -993,6 +1030,8 @@ final class Controller: NSObject, NSApplicationDelegate {
     /// What the engine last found; nil before it has answered. A failed read
     /// leaves it be, or the list would say that nothing was found.
     var found: [Subscription]?
+    /// Whether a run that asked for the limits has answered.
+    var hasAsked = false
 
     var choices: Choices { Choices(UserDefaults.standard.object(forKey: Choices.key)) }
 
@@ -1044,7 +1083,14 @@ final class Controller: NSObject, NSApplicationDelegate {
             let s = loadSnapshot(plan: plan, limits: limits, credit: credit)
             DispatchQueue.main.async {
                 self.snap = s
-                if s.failed == nil { self.found = s.found }
+                if s.failed == nil {
+                    self.found = s.found
+                    if limits { self.hasAsked = true }
+                    var chosen = self.choices
+                    let was = chosen.saved
+                    chosen.settle(s.found.map { ($0.id, $0.leftOut) })
+                    if chosen.saved != was { UserDefaults.standard.set(chosen.saved, forKey: Choices.key) }
+                }
                 self.busy = false
                 self.render()
                 // Changed while this one was running: asked again at once.

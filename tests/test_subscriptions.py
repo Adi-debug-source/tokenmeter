@@ -546,7 +546,8 @@ class TestTheWidgetsList(Subscriptions):
 
     def test_the_apps_choices(self):
         """A choice must outlive an account that goes and comes back, one damaged entry must cost only itself, and
-        a plan switched off and on again must not be kept on for good once it is no longer read."""
+        a plan switched off and on again, or on while it was left out and in use since, must not be kept on for good
+        once it is no longer read."""
         swiftc = sys.platform == "darwin" and shutil.which("swiftc")
         if not swiftc:
             self.skipTest("not a Mac with a Swift compiler")
@@ -570,11 +571,14 @@ c.choose("new", true, leftOut: "")
 say(c, both + [("new", "not read for a month")])
 c.choose("copy", false, leftOut: "why")
 say(c, both + [("copy", "")])
+c.choose("copy", true, leftOut: "why"); c.choose("off", false, leftOut: "")
+c.settle([("copy", "why"), ("off", "")]); say(c, both + [("off", "")])
+c.settle([("copy", ""), ("off", "")]); say(c, [("copy", "not read for a month"), ("off", "")])
 """)
         out = os.path.join(self.tmp, "choices")
         subprocess.run([swiftc, "-Onone", "-o", out, main], check=True, capture_output=True)
         said = subprocess.run([out], check=True, capture_output=True, encoding="utf-8").stdout.split()
-        self.assertEqual(said, ["10", "10", "11", "010", "010", "110", "100"])
+        self.assertEqual(said, ["10", "10", "11", "010", "010", "110", "100", "110", "00"])
 
 
 class TestCredit(Subscriptions):
@@ -665,6 +669,15 @@ class TestCredit(Subscriptions):
         one, = [x for x in off["widget"] if x["kind"] == "credit"]
         self.assertTrue(one["about"].startswith("$7.50 of $20.00 left, as of "), one["about"])
         self.assertEqual(self.asked(self.said("$1.00", None), "--limits")[1], 1)
+
+    def test_a_credit_switched_off_can_always_be_switched_on(self):
+        """Never asked for, and with its last reading gone, it was in no list: nothing was left to switch it on by."""
+        self.assertEqual(self.asked(self.said(), "--limits", "--no-credit"), ([], 0))
+        off = json.loads(cli("--summary-json", "--no-credit"))
+        self.assertEqual([(x["id"], x["kind"], x["left_out"]) for x in off["widget"]],
+                         [("host:openrouter", "credit", "Not asked for while this is off.")])
+        self.assertEqual(json.loads(cli("--summary-json"))["widget"], [])
+        self.assertNotIn("unasked", slurp(tm.LIMITS_CACHE) if os.path.exists(tm.LIMITS_CACHE) else "")
 
     def test_a_damaged_saved_credit_costs_only_itself(self):
         self.asked(self.said(), "--limits")

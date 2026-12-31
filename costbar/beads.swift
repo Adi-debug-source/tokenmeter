@@ -91,6 +91,12 @@ struct Choices {
     mutating func choose(_ id: String, _ on: Bool, leftOut: String) {
         saved[id] = on && leftOut.isEmpty ? nil : on
     }
+
+    /// Drops the "on" of any that the engine no longer leaves out, for the
+    /// same reason.
+    mutating func settle(_ found: [(id: String, leftOut: String)]) {
+        for one in found where one.leftOut.isEmpty && saved[one.id] == true { saved[one.id] = nil }
+    }
 }
 
 // MARK: - Where they are
@@ -294,6 +300,17 @@ enum BeadStyle {
         return NSImage(size: NSSize(width: size, height: size), flipped: false) { box in
             let s = letter.size()
             letter.draw(at: NSPoint(x: box.midX - s.width / 2, y: box.midY - s.height / 2))
+            return true
+        }
+    }
+
+    /// The mark on a black disc, as it looks at the edge, for the list of them.
+    static func disc(for one: Subscription, size: CGFloat) -> NSImage {
+        let mark = mark(for: one, size: size * 0.64)
+        return NSImage(size: NSSize(width: size, height: size), flipped: false) { box in
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: box).fill()
+            mark.draw(in: box.insetBy(dx: size * 0.18, dy: size * 0.18))
             return true
         }
     }
