@@ -44,6 +44,12 @@ Source, read on 20 November 2026:
   as OpenRouter's z-ai/glm-5.3-flash, so priced at its maker's rate. Zen's
   other ids are not mapped here.
 
+Source, read on 31 December 2026:
+- OpenRouter's model list gives qwen/qwen4-35b-a3b the weights repository
+  Qwen/Qwen4-35B-A3B, Alibaba's own, so it is priced as Alibaba's
+  qwen4-35b-a3b. qwen/qwen4-max has no weights and keeps the host's price, as
+  do the :batch and :tee forms, which are other services.
+
 Source, read on 30 December 2026:
 - Grok Build 1.0.122. Its usage.json names the model that served a call
   picked as grok-4.7 as grok-4.7-build, and the costUsdTicks beside it comes
@@ -84,6 +90,7 @@ NAMES = {
     ("", "openrouter", "mistralai/mistral-small-2603"): ("mistral", "mistral-small-2603"),
     ("", "openrouter", "xiaomi/mimo-v2.6-flash"): ("mimo", "mimo-v2.6-flash"),
     ("", "openrouter", "xiaomi/mimo-v2.6-pro"): ("mimo", "mimo-v2.6-pro"),
+    ("", "openrouter", "qwen/qwen4-35b-a3b"): ("qwen", "qwen4-35b-a3b"),
     ("", "openrouter", "minimax/minimax-m3"): ("minimax", "MiniMax-M3"),
     ("", "openrouter", "minimax/minimax-m3.1-flash"): ("minimax", "MiniMax-M3.1-Flash"),
 

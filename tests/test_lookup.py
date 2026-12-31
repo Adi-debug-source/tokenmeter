@@ -1088,7 +1088,7 @@ class TestSavedPages(Base):
                 ("anthropic", "anthropic_page.md", 23), ("openai", "openai_page.md", 44),
                 ("google", "google_page.md", 8), ("mistral", "mistral_page_2026-12-19.html", 11),
                 ("moonshot", "moonshot_page.html", 7), ("zai", "zai_page.md", 18),
-                ("minimax", "minimax_page.md", 4), ("mimo", "mimo_page.md", 3)):
+                ("minimax", "minimax_page.md", 4), ("mimo", "mimo_page.md", 3), ("qwen", "qwen_page.md", 2)):
             with self.subTest(provider=provider):
                 text = slurp(os.path.join(FIXTURES, "pages", page), encoding="utf-8")
                 c = tm.compare_with_page(tm.TABLES[provider], lambda url: text)

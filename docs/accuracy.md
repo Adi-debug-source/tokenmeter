@@ -9,8 +9,8 @@ Every rate is in `pricing/`, one file per provider, each saying where its figure
 There are three levels of confidence, and every report says which one each figure has:
 
 1. **Confirmed against real usage.** Checked against the provider's published page *and* against real bills or the harness's own cost figures. Anthropic: all 31 models. 23 are read from its current page, four of them retired but still shown there; the other 8 are retired and no longer shown, kept at the last price Anthropic published. The table has been measured against Claude Code's own cost figures on ten of the 23.
-2. **Confirmed against the published page.** Read figure by figure from the provider's own pricing page, checked a second time independently, and pinned by a test; every report rereads the live page once a day, and `--check-prices` re-confirms it at any time. Not yet compared with anyone's real bill. OpenAI, Google, xAI, DeepSeek, Mistral, Moonshot, Z.ai, MiniMax and Xiaomi MiMo.
-3. **Looked up online.** Any model not in the tables, priced at startup from the provider's page or LiteLLM's public list, and labelled as looked up wherever it appears. This is how Qwen and every other provider are priced.
+2. **Confirmed against the published page.** Read figure by figure from the provider's own pricing page, checked a second time independently, and pinned by a test; every report rereads the live page once a day, and `--check-prices` re-confirms it at any time. Not yet compared with anyone's real bill. OpenAI, Google, xAI, DeepSeek, Mistral, Moonshot, Z.ai, MiniMax, Xiaomi MiMo and Alibaba (Qwen).
+3. **Looked up online.** Any model not in the tables, priced at startup from the provider's page or LiteLLM's public list, and labelled as looked up wherever it appears. This is how every other provider is priced, and every Qwen model but the two in the table.
 
 | Provider | Models | Page checked | Against real bills |
 |---|---|---|---|
@@ -24,6 +24,7 @@ There are three levels of confidence, and every report says which one each figur
 | Z.ai (GLM) | 18 | 19 Dec 2026 | not yet |
 | MiniMax | 4 | 19 Dec 2026 | not yet |
 | Xiaomi MiMo | 3 | 2 Nov 2026 | not yet |
+| Alibaba (Qwen) | 2 | 31 Dec 2026 | not yet |
 
 ## Where every price comes from
 
@@ -52,6 +53,6 @@ The tables model what each provider publishes and a log can support: cached inpu
 
 **The 5-minute cache write is measured.** Anthropic's 5-minute cache write multiplier (1.25x) was checked on 19 November 2026 against the per-model cost Claude Code records in its transcripts: 53 sessions that made such writes, on Opus 5.5, Sonnet 5.5, Fable 5.2 and Opus 4.8, 29 of them with no other kind of cache write. With every other component priced from the table, each session's recorded cost gives a multiplier of 1.25 to thirteen decimal places.
 
-**Not modelled, by design:** batch and flex discounts (coding harnesses are interactive), regional or data-residency uplifts, cache storage fees billed by the hour, and search-grounding fees that depend on a monthly free allowance. Qwen has no table because its price depends on region, tier, thinking mode and cache type, which logs do not record; its models are priced by the online lookup and labelled.
+**Not modelled, by design:** batch and flex discounts (coding harnesses are interactive), regional or data-residency uplifts, cache storage fees billed by the hour, and search-grounding fees that depend on a monthly free allowance. Qwen's table holds only `qwen4-35b-a3b` and `qwen4-max`, which have one flat price each, at Alibaba's international rates. A cache hit on them is priced at the 10% of input Alibaba publishes for an explicit cache; its rate for an automatic hit is shown only in its console and may be lower. The other Qwen models are priced by region and by several prompt-length tiers, so they go to the online lookup and are labelled; one it cannot price is counted at `qwen4-max`'s rate and marked estimated, as any maker's unknown model is at its flagship's.
 
 ![Where the money goes](screenshots/dashboard-breakdown.jpg)

@@ -316,3 +316,12 @@ Source: <https://mimo.mi.com/docs/en-US/price/pay-as-you-go>. Last verified 2 No
 | `mimo-v2.6-pro` | $0.435 | $0.0036 | - | $0.87 |  |
 | `mimo-v2.6-flash` | $0.14 | $0.0028 | - | $0.28 |  |
 | `mimo-v2.6-pro-ultraspeed` | $4.35 | $0.036 | - | $8.70 |  |
+
+## Alibaba (Qwen)
+
+Source: <https://www.alibabacloud.com/help/en/model-studio/model-pricing>. Last verified 31 Dec 2026, checked against the published page; not yet against a real bill.
+
+| Model | Input | Cached input | Cache write | Output | Also |
+|---|---:|---:|---:|---:|---|
+| `qwen4-max` | $1.50 | $0.15 | $1.875 | $4.50 |  |
+| `qwen4-35b-a3b` | $0.06 | $0.006 | $0.075 | $0.36 |  |

@@ -101,7 +101,8 @@ class TestPublishedRates(Base):
         cheaper model than the maker's current one, nor go unmarked."""
         want = {"anthropic": "claude-opus-5", "openai": "gpt-6-astra", "google": "gemini-3.1-pro-preview",
                 "xai": "grok-4.7", "deepseek": "deepseek-v4-pro", "mistral": "mistral-large-4",
-                "moonshot": "kimi-k3", "zai": "glm-5.3", "minimax": "MiniMax-M4", "mimo": "mimo-v2.6-pro"}
+                "moonshot": "kimi-k3", "zai": "glm-5.3", "minimax": "MiniMax-M4", "mimo": "mimo-v2.6-pro",
+                "qwen": "qwen4-max"}
         u = usage(inp=1000, read=1000, out=1000)
         for provider in tm.TABLES:
             with self.subTest(provider=provider):
@@ -134,7 +135,7 @@ class TestPublishedRates(Base):
         """Dollars per 1,000 searches. DeepSeek gave them away until 00:00
         Beijing time on 1 November 2026, 16:00 UTC the day before."""
         want = {"anthropic": 10, "openai": 10, "google": 0, "xai": 5, "deepseek": 0.75, "mistral": 0,
-                "moonshot": 0, "zai": 10, "minimax": 10, "mimo": 5}
+                "moonshot": 0, "zai": 10, "minimax": 10, "mimo": 5, "qwen": 0}
         now = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
         self.assertEqual({p: tm.price_record(t.FALLBACK_MODEL, usage(searches=1000), when=now,
                                              provider=p)["web_search"] for p, t in tm.TABLES.items()}, want)

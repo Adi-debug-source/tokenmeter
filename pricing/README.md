@@ -202,8 +202,9 @@ taken.
 
 ## Deliberately absent
 
-**Qwen (Alibaba Model Studio).** Its price depends on the region, on a
-prompt-length tier, on whether the model was thinking, on a temporary
-discount, and on whether a cache hit was implicit or explicit. A log records
-almost none of that, so any table would be a guess. Qwen models are priced by
-the startup lookup and labelled as such.
+**Most Qwen models (Alibaba Model Studio).** `qwen.py` holds the two with one
+flat price, `qwen4-35b-a3b` and `qwen4-max`. The others are priced in several
+prompt-length tiers, some by whether the model was thinking, and a row here
+holds one threshold, so typing only the lowest tier would misprice every long
+prompt. They are priced by the startup lookup and labelled as such, or at
+`qwen4-max`'s rate, marked estimated, when it finds none.
