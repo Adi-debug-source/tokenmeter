@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0, unreleased
 
 - **Grok Build is counted.** The `grok` command's calls are read one by one
   from `~/.grok/logs/unified.jsonl` and priced at xAI's rates, the higher
