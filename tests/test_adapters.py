@@ -17,7 +17,8 @@ from helpers import (FIXTURES, GOOD_IMPORT, Base, cli, cost_of, record, slurp, t
                      zstd_compress)
 
 from adapters import codex as codex_module
-from adapters import claude_code, deepseek_harness, gemini_cli, grok_build, kilo_code, kimi_code, opencode
+from adapters import (claude_code, deepseek_harness, gemini_cli, grok_build, hermes_agent, kilo_code,
+                      kimi_code, opencode)
 from adapters.common import parse_time
 
 
@@ -980,6 +981,97 @@ class TestGrokBuildAdapter(Base):
         said = " ".join(n["text"] for n in json.loads(cli("--json", "--no-ledger"))["notes"])
         self.assertIn("1 Grok Build call had no model recorded before it and was not counted", said)
         self.assertIn("1 Grok Build call to a model that is not Grok was not counted", said)
+
+
+class TestHermesAgentAdapter(Base):
+    """Hermes Agent's logs and database as version 1.0.6 writes them, with invented content."""
+
+    A, B, C, D = ("20261230_100000_aaaaaa", "20261230_110000_bbbbbb", "20261230_120000_cccccc",
+                  "20261230_130000_dddddd")
+
+    def setUp(self):
+        super().setUp()
+        self.home = os.path.join(self.tmp, "hermes")
+        shutil.copytree(os.path.join(FIXTURES, "hermes-agent", "home"), self.home)
+        tm.ADAPTER_ROOTS[hermes_agent.NAME] = [self.home]
+        tm._ONLY[:] = [hermes_agent.NAME]
+        self.database(self.B, "5m", "11:00:25")
+
+    def database(self, session, asked, sent):
+        """state.db, with the lifetime and local time of one session's latest request."""
+        clock = {"route": ["anthropic", "https://api.anthropic.com", "claude-sonnet-5-5"], "requested_ttl": asked,
+                 "sent_at": parse_time(f"2026-12-30T{sent}", local=True).timestamp()}
+        path = os.path.join(self.home, "state.db")
+        if os.path.exists(path):
+            os.remove(path)
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, cwd TEXT, prompt_cache_clock TEXT)")
+        con.execute("INSERT INTO sessions VALUES (?, '/Users/example/code/demo', NULL)", (self.A,))
+        con.execute("INSERT INTO sessions VALUES (?, NULL, ?)", (session, json.dumps(clock)))
+        con.commit()
+        con.close()
+
+    def calls(self):
+        return {(ev["session"], ev["when"].astimezone().strftime("%H:%M:%S")): ev
+                for ev in tm.iter_events(tm.transcripts(), ledger=False)}
+
+    def test_each_call_is_read_and_priced_by_itself(self):
+        """Guards against cached or written tokens counted twice (in= holds both), the long prompt
+        rate missed or given to a total, a rotated log or a profile's left unread, a line quoted in
+        another record counted, a provider with a space in its name dropped, and a profile's name
+        shown as a project."""
+        demo = "/Users/example/code/demo"
+        want = {(self.A, "10:00:05"): ("grok-4.7", demo, 8000, 0, 4000, 500, 0.021),
+                (self.A, "10:00:20"): ("grok-4.7", demo, 30000, 0, 180000, 1000, 0.312),
+                (self.B, "11:00:10"): ("claude-sonnet-5-5", self.home, 4, 9000, 0, 100, 0.023508),
+                (self.B, "11:00:30"): ("claude-sonnet-5-5", self.home, 4, 500, 9000, 200, 0.004158),
+                (self.C, "12:30:10"): ("claude-sonnet-5-5", self.home, 4, 0, 9000, 100, 0.001908),
+                (self.D, "13:00:05"): ("grok-4.6", self.home, 4000, 0, 1000, 100, 0.0091),
+                (self.D, "13:10:05"): ("local-model", self.home, 700, 0, 0, 70, 0)}
+        got = self.calls()
+        self.assertEqual(set(got), set(want))
+        for key, (model, project, *counts, dollars) in want.items():
+            with self.subTest(call=key):
+                ev, t = got[key], got[key]["cost"]["_tokens"]
+                self.assertEqual((ev["model"], ev["project"]), (model, project))
+                self.assertEqual([t[k] for k in ("input", "cache_write", "cache_read", "output")], counts)
+                self.assertAlmostEqual(cost_of(ev["cost"]), dollars, places=12)
+
+    def test_a_cache_write_counts_only_when_its_lifetime_is_known(self):
+        """Guards against an hour's cache write priced as five minutes': one in a session that has
+        moved to the longer kind, and one made after the request the database last recorded."""
+        for asked, sent, counted in (("5m", "11:00:25", 2), ("1h", "11:00:25", 0), ("5m", "11:00:04", 1)):
+            with self.subTest(asked=asked, sent=sent):
+                self.database(self.B, asked, sent)
+                self.assertEqual(sum(sid == self.B for sid, _ in self.calls()), counted)
+
+    def test_calls_that_cannot_be_priced_are_reported(self):
+        """Guards against a call left out in silence."""
+        said = " ".join(n["text"] for n in json.loads(cli("--json", "--no-ledger"))["notes"])
+        self.assertIn("1 Hermes Agent call that wrote to a cache was not counted", said)
+        self.assertIn("1 Hermes Agent call to a mixture of agents was not counted", said)
+        self.assertIn("1 Hermes Agent call was not counted: the provider sent no token counts", said)
+
+    def test_a_call_is_counted_once_after_the_log_rotates(self):
+        """Guards against a call counted again when its line moves to the next file, or lost when
+        the last file goes."""
+        tm.collect(tm.transcripts())
+        logs = os.path.join(self.home, "logs")
+        os.replace(os.path.join(logs, "agent.log.1"), os.path.join(logs, "agent.log.2"))
+        os.replace(os.path.join(logs, "agent.log"), os.path.join(logs, "agent.log.1"))
+        self.assertEqual(tm.collect(tm.transcripts())[0]["calls"], 7)
+        os.remove(os.path.join(logs, "agent.log.2"))
+        self.assertEqual(tm.collect(tm.transcripts())[0]["calls"], 7)
+
+    def test_the_home_is_the_one_hermes_uses(self):
+        """Guards against reading one profile alone, or the default home in place of a named one,
+        in silence."""
+        for home, root in ((self.home, self.home), (os.path.join(self.home, "profiles", "helper"), self.home)):
+            with unittest.mock.patch.dict(os.environ, {"HERMES_HOME": home}):
+                self.assertEqual(hermes_agent.default_roots(), [root])
+        with unittest.mock.patch.dict(os.environ, {"HERMES_HOME": "here"}):
+            self.assertEqual(hermes_agent.default_roots(), [os.path.expanduser("~/.hermes")])
+            self.assertIn("HERMES_HOME", hermes_agent.notes()[0])
 
 
 class TestReaderStatus(Base):

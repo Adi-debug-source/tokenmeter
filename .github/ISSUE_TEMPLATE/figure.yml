@@ -17,7 +17,7 @@ body:
     id: harness
     attributes:
       label: Harness
-      options: [Claude Code, OpenAI Codex CLI, Gemini CLI, OpenCode, Kilo Code, Kimi Code, DeepSeek Harness, Grok Build, An import file, Other]
+      options: [Claude Code, OpenAI Codex CLI, Gemini CLI, OpenCode, Kilo Code, Kimi Code, DeepSeek Harness, Grok Build, Hermes Agent, An import file, Other]
     validations:
       required: true
   - type: textarea

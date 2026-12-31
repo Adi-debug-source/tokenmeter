@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  a line of a longer record
+2026-12-30 10:00:20,200 INFO [20261230_100000_aaaaaa] agent.conversation_loop: API call #2: model=grok-4.7 provider=xai-oauth in=210000 out=1000 total=211000 latency=4.0s cache=180000/210000 (86%) id=r-2
+2026-12-30 11:00:10,000 INFO [20261230_110000_bbbbbb] agent.conversation_loop: API call #1: model=claude-sonnet-5-5 provider=anthropic in=9004 out=100 total=9104 latency=6.0s write=9000 id=msg_1
+2026-12-30 11:00:30,000 INFO [20261230_110000_bbbbbb] agent.conversation_loop: API call #2: model=claude-sonnet-5-5 provider=anthropic in=9504 out=200 total=9704 latency=5.0s cache=9000/9504 (95%) write=500 id=msg_2
+2026-12-30 12:00:10,000 INFO [20261230_120000_cccccc] agent.conversation_loop: API call #1: model=claude-sonnet-5-5 provider=anthropic in=9004 out=100 total=9104 latency=6.0s write=9000 id=msg_3
+2026-12-30 12:30:10,000 INFO [20261230_120000_cccccc] agent.conversation_loop: API call #2: model=claude-sonnet-5-5 provider=anthropic in=9004 out=100 total=9104 latency=6.0s cache=9000/9004 (100%)
+2026-12-30 12:40:00,000 INFO agent.conversation_loop: API call #1: model=preset-a provider=moa in=50000 out=900 total=50900 latency=4.0s
+2026-12-30 12:41:00,000 INFO [20261230_120000_cccccc] agent.conversation_loop: API call #4: model=grok-4.7 provider=xai-oauth in=? out=? total=? latency=2.0s usage=unavailable

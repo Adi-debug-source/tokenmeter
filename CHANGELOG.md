@@ -10,6 +10,14 @@
   checked.
 - Grok trims that log as it grows, so calls it trimmed before Tokenmeter
   first ran are not counted.
+- **Hermes Agent is counted.** Its main calls, background reviews and side
+  questions are read one by one from `~/.hermes/logs/agent.log`, in every
+  profile, whatever model they went to. On 7 real sessions every token
+  matched Hermes's own totals. It is unverified too: no bill has been
+  compared.
+- Hermes's log rotates, so only the calls it still holds when Tokenmeter
+  first reads it are counted; from then on the ledger keeps them. Titles,
+  compression and other helper calls never reach that log.
 - `grok-4.7-build-fast` is priced at twice `grok-4.7`, as Grok's own model
   list says.
 

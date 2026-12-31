@@ -81,6 +81,7 @@ class Base(unittest.TestCase):
             "DSH_HOME": os.path.join(self.tmp, "no-dsh"),
             "GEMINI_CLI_HOME": os.path.join(self.tmp, "no-gemini"),
             "GROK_HOME": os.path.join(self.tmp, "no-grok"),
+            "HERMES_HOME": os.path.join(self.tmp, "no-hermes"),
             "CLAUDE_CONFIG_DIR": os.path.join(self.tmp, "no-claude")})
         env.start()
         self.addCleanup(env.stop)

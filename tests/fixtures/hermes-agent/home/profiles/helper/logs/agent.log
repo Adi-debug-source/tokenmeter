@@ -1,0 +1,2 @@
+2026-12-30 13:00:05,000 INFO [20261230_130000_dddddd] agent.conversation_loop: API call #1: model=grok-4.6 provider=xai-oauth in=5000 out=100 total=5100 latency=4.0s cache=1000/5000 (20%) id=r-1
+2026-12-30 13:10:05,000 INFO [20261230_130000_dddddd] agent.conversation_loop: API call #2: model=local-model provider=custom:my server in=700 out=70 total=770 latency=1.0s id=r-2

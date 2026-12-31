@@ -115,6 +115,7 @@ name translation maps host and harness spellings to the maker's ids. What each o
 - **DeepSeek Harness:** the model as requested, beside its route: `deepseek-flash` or `deepseek-v4-pro` through `deepseek-official` or `deepseek-account`, and pi-ai routes' own ids such as `claude-sonnet-4-5` through `anthropic`, `gpt-6.1-sol` through `openai-codex` (recorded under `openai`) and `k3` through `kimi-coding` (recorded under `moonshot`).
 - **Kilo Code:** as OpenCode, the model id beside its provider id (`claude-sonnet-4-5` through `anthropic`); a call a custom auto router sent on names the model and provider it went to (`gpt-5.2-codex` through `openai`); Kilo's own gateway records OpenRouter-style ids and router ids (`anthropic/claude-sonnet-4`, `kilo-auto/balanced`) through `kilo`, which has no table.
 - **Grok Build:** the id that was picked, `grok-4.7` or `grok-4.7-build-fast`, from `model changed` or `turn_started`. The id that served it (`grok-4.7-build`) is only in its per-turn totals, which are not read.
+- **Hermes Agent:** the model as asked for, beside its route: `grok-4.7` through `xai-oauth` (recorded under `xai`), `claude-sonnet-5-5` through `anthropic`, OpenRouter-style ids (`qwen/qwen4-35b-a3b`) through `openrouter`.
 
 ## Plan-route model ids for the name translation
 
@@ -261,17 +262,6 @@ files, never run, and no account was used.
 - **Evidence:** https://github.com/block/goose at commit b23d21c (31 October 2026), read 1 November 2026: `crates/goose/src/session/session_manager.rs` (schema and migration 15, `insert_usage_ledger_row`, `record_usage_metrics`, `replace_conversation_inner`, `truncate_conversation`), `crates/goose/src/agents/state_machine/usage.rs`, `crates/goose/src/providers/canonical_cost.rs`, `crates/goose-agent/src/inference.rs` (usage per stream attempt), `crates/goose-provider-types/src/conversation/token_usage.rs` (input convention), `crates/goose/src/providers/claude_code.rs`, `crates/goose/src/acp/provider.rs`, `crates/goose/src/context_mgmt/mod.rs`, `crates/goose-context-management/src/summarize.rs`, `crates/goose/src/session/import_formats/claude_code.rs`, `crates/goose/src/config/paths.rs`.
 - **A precise reader would need:** a `provider` column on `usage_ledger`, written from the provider's name at record time, plus a marker on rows whose counts were estimated. With those, it would read ledger rows, skip `carried_forward`, estimated and delegating-provider rows, and key each row as `goose:<session_id>:<id>`.
 
-### Hermes Agent
-
-- **Where:** `~/.hermes/state.db` (SQLite; `HERMES_HOME` or `HERMES_DATA_DIR_SUFFIX` moves the home, which is `%LOCALAPPDATA%\hermes` on Windows, and each profile has its own home under `profiles/<name>/`), `logs/agent.log` in the same home, plus `sessions/` transcripts, `request_dump_*.json` and `cron/usage_audit.jsonl`.
-- **state.db is totals only:** each call's delta is queued, adjacent deltas on the same route are merged, and `update_token_counts()` adds them into the `sessions` row (`input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `api_call_count`) and, by upsert, into `session_model_usage` (keyed by session, model, `billing_provider`, `billing_base_url`, `billing_mode`, `task`). An `absolute` mode that overwrites with cumulative values exists, though nothing in the tree passes it at this commit. `messages.token_count` is never filled in; transcripts, request dumps and the opt-in trajectory files hold no response usage; `cron/usage_audit.jsonl` has one line per cron run; `moa-traces/` is off by default and has counts only for the advisor calls.
-- **No row is provably one request, even with `api_call_count = 1`:** an MoA turn folds every advisor's usage into the aggregator's single delta, a Gemini long decode sums several `generateContent` hops into one delta, a Codex app-server turn counts as one call carrying only its last request's usage, and background review records N fork calls in one write. A total can cross a long-context threshold no single request crossed.
-- **Per-call counts do exist, in `logs/agent.log`:** on by default (INFO), one line per main-loop or side-question response: `API call #<n>: model=<model> provider=<provider> in=<prompt> out=<output> total=<total> latency=<s>s cache=<read>/<prompt> (<pct>%) write=<written> id=<response id> upstream=<served by>`, where `in` is uncached plus cache read plus cache write, `cache=` and `write=` appear only when non-zero, and reasoning tokens sit inside `out`.
-- **Why that log does not yet support a precise reader:** it is a diagnostic line, not a record: it rotates (5 MB, three backups, shared with every other INFO record) and goes silent if `logging.level` is raised; its timestamp is local time with no zone; MoA lines carry folded counts under the virtual `moa` route; a Gemini long decode line sums hops and nothing on it says so; auxiliary calls (titles, compression, vision) never reach it; and the only stable key is `id=`, present only when the provider returns one.
-- **Double counting to keep in mind:** Codex app-server turns (`agent/codex_runtime.py`) go into state.db (not agent.log) and are already in Codex's own logs. ACP external-process providers such as Copilot (`agent/acp_client.py`) report zero usage, so they add calls but no tokens.
-- **Evidence:** https://github.com/NousResearch/hermes-agent at 9a56be3 (1 November 2026), read 1 November 2026: `hermes_state_common.py` (SCHEMA_SQL), `hermes_state_usage.py`, `hermes_state.py`, `agent/turn_usage.py`, `hermes_logging.py`, `agent/gemini_long_decode.py`, `agent/codex_runtime.py`, `agent/transports/codex_app_server_session.py`, `agent/acp_client.py`, `agent/background_review.py`, `agent/session_persistence.py`, `cron/scheduler.py`, `agent/moa_trace.py`, `agent/trajectory.py`.
-- **What a precise reader would need:** one durable row per HTTP request, with its own key, a zoned timestamp, the model and provider that served it and the five counts, written before any adding up (a `usage_events` table, or the counts on each assistant `messages` row); or, from agent.log, a marker for long-decode hops and a decision that a rotating log is an acceptable source.
-
 ### Qwen Code
 
 - **Where:** each session is one JSONL file, `~/.qwen/projects/<cwd with every non-alphanumeric character as "-", lower-cased on Windows>/chats/<sessionId>.jsonl`. `QWEN_HOME` moves `~/.qwen`; `QWEN_RUNTIME_DIR`, or the `runtimeOutputDir` setting, moves the base folder that `projects/` sits in. A second per-call file, `<same base>/usage/token-usage-<YYYY-MM>.jsonl`, is written while the `usageStatisticsEnabled` setting is on (the default).
@@ -389,10 +379,12 @@ A fork of Roo Code that keeps its task format, read for what differs.
 ## Candidates
 
 Looked at, with findings above: Aider, Cline CLI, the Cline VS Code
-extension, Goose, Crush, Hermes Agent, Qwen Code, Roo Code, Kilo Code 5 and
+extension, Goose, Crush, Qwen Code, Roo Code, Kilo Code 5 and
 earlier, Zoo Code, Continue, Cursor CLI, GitHub Copilot CLI, Amp
 and Antigravity. Kilo Code 7, a fork of OpenCode, has a reader, and so has
-Grok Build, whose open points real logs settled on 30 December 2026. Of Roo Code's
+Grok Build, whose open points real logs settled on 30 December 2026, and
+Hermes Agent, whose rotating log was accepted as a source on 31 December 2026
+because every call it holds is exact and the ledger keeps it. Of Roo Code's
 task format family, only the Cline VS Code extension names a model on each
 record, and not reliably the one that answered. Of the
 last four, GitHub Copilot CLI keeps per-call counts on disk

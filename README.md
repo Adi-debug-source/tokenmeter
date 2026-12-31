@@ -26,7 +26,7 @@ On a subscription, a coding agent's usage is not billed per token, so you never 
 
 <table>
 <tr><td><b>Four ways to see it</b></td><td>A menu bar app that can also keep each plan's limits at the edge of the screen, a status line for Claude Code, a terminal report and an offline dashboard, all showing one engine's figures.</td></tr>
-<tr><td><b>Numbers you can check</b></td><td>Claude Code's figures match its own <code>total_cost_usd</code> to ten decimal places. 237 tests, most guarding a bug that was once real.</td></tr>
+<tr><td><b>Numbers you can check</b></td><td>Claude Code's figures match its own <code>total_cost_usd</code> to ten decimal places. 242 tests, most guarding a bug that was once real.</td></tr>
 <tr><td><b>Every rate from its maker</b></td><td>Ten providers' price tables, each rate read from the provider's own page, dated, pinned by a test and compared with the live page daily.</td></tr>
 <tr><td><b>Yours alone</b></td><td>Standard-library Python and a small Swift app. No packages, no account, no telemetry.</td></tr>
 </table>
@@ -130,13 +130,13 @@ Tokenmeter's only claim is that its numbers are right, so most of the work in it
 - **Each call is counted once.** Harnesses write the same response several times, so counting log lines overstates usage several times over.
 - **History outlives the logs.** Claude Code deletes transcripts after 30 days by default. Tokenmeter keeps its own ledger of tokens, so 'all time' does not shrink.
 - **Rates are dated.** A call is always priced at the rate in force on the day it was made.
-- **Most of its tests guard a bug that was once real.** There are 237, with no network, run in CI on macOS and on Linux under four versions of Python.
+- **Most of its tests guard a bug that was once real.** There are 242, with no network, run in CI on macOS and on Linux under four versions of Python.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A["Harness logs<br>Claude Code, Codex, Gemini CLI,<br>OpenCode, Kilo Code, Kimi Code,<br>DeepSeek Harness, Grok Build, --import"] --> B["Adapters<br>one reader per harness"]
+    A["Harness logs<br>Claude Code, Codex, Gemini CLI,<br>OpenCode, Kilo Code, Kimi Code,<br>DeepSeek Harness, Grok Build,<br>Hermes Agent, --import"] --> B["Adapters<br>one reader per harness"]
     B --> C["Engine<br>de-duplicate, price, total"]
     P["Price tables<br>one per provider, dated rows"] --> C
     C <--> L[("Ledger<br>tokens per call,<br>append only")]
@@ -164,6 +164,7 @@ Tokenmeter finds each harness's logs by itself. Each reader carries a verificati
 | Kimi Code | unverified | `~/.kimi-code/sessions` |
 | DeepSeek Harness | unverified | `~/.dsh/sessions` |
 | Grok Build | unverified | `~/.grok/logs/unified.jsonl`; checked against 14 short real sessions so far |
+| Hermes Agent | unverified | `~/.hermes/logs/agent.log` and its older copies, every profile included; only what that log still holds when Tokenmeter first reads it |
 | Anything else | your data | `--import FILE`, in the [documented format](docs/import-format.md) |
 
 **Verified** means checked against real logs and against the harness's own cost figures.
@@ -193,7 +194,7 @@ Ten providers have a checked price table. Every report says how far each figure 
 - **macOS only, today.** The engine works as is on Linux; the menu bar app does not.
 - **Only what is on this Mac.** Usage on a phone, in a browser or on another computer leaves no local log, unless you [import it](docs/import-format.md).
 - **Some side calls leave no usable record**, so they are not counted. For Claude Code they came to under 1% of the cost, measured on 19 November 2026. [Every harness's are listed](docs/harnesses.md#what-a-reader-cannot-see).
-- **Seven of eight harness readers are unverified:** only Claude Code's has been checked against real logs at length. Grok Build's matched Grok's own cost on 14 short sessions.
+- **Eight of nine harness readers are unverified:** only Claude Code's has been checked against real logs at length. Grok Build's matched Grok's own cost on 14 short sessions, and Hermes Agent's matched Hermes's own token totals on 7.
 - **Not a bill.** Discounts, credits, taxes and failed requests are not in the logs.
 
 ## Privacy
