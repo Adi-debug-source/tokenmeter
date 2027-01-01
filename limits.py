@@ -42,6 +42,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 
 from adapters.common import parse_time
 
@@ -316,19 +317,47 @@ def grok_asked(now: float) -> dict | None:
         (1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}}), (2, "_x.ai/billing", {})))
     for program in grok_programs()[:1]:
         try:
-            out = subprocess.run([program] + GROK_ASK, input=ask, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd="/",
-                                 env=dict(os.environ, GROK_DISABLE_AUTOUPDATER="1"), timeout=ASK_SECONDS,
-                                 encoding="utf-8").stdout
+            grok = subprocess.Popen([program] + GROK_ASK, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, cwd="/", encoding="utf-8", errors="replace",
+                                    env=dict(os.environ, GROK_DISABLE_AUTOUPDATER="1"))
         except (OSError, ValueError, subprocess.SubprocessError):
             continue
-        for line in out.splitlines():
+        late = threading.Timer(ASK_SECONDS, grok.kill)
+        late.start()
+        try:
+            # Its input stays open until it has answered: grok stops at the end
+            # of it, with the answer still on its way.
+            grok.stdin.write(ask)
+            grok.stdin.flush()
+            for line in grok.stdout:
+                answered, reading = _grok_answer(line, now)
+                if answered:
+                    return reading
+        except (OSError, ValueError):
+            pass
+        finally:
+            # Left to stop by itself: it may be writing a renewed login down.
             try:
-                answer = json.loads(line)
-                if answer.get("id") == 2:
-                    return _grok_limit(answer["result"]["config"], answer["result"].get("subscription_tier"), now)
-            except (ValueError, TypeError, KeyError, AttributeError):
-                continue
+                grok.communicate(timeout=5)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                grok.kill()
+                grok.wait()
+            late.cancel()
     return None
+
+
+def _grok_answer(line: str, now: float) -> tuple:
+    """Whether a line is the answer, a refusal too, and the reading in it."""
+    try:
+        answer = json.loads(line)
+        if answer.get("id") != 2:
+            return False, None
+    except (ValueError, AttributeError):
+        return False, None
+    try:
+        return True, _grok_limit(answer["result"]["config"], answer["result"].get("subscription_tier"), now)
+    except (TypeError, KeyError, AttributeError):
+        return True, None
 
 
 def _grok_limit(config, plan, asof) -> dict | None:

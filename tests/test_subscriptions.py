@@ -487,18 +487,31 @@ class TestGrok(Subscriptions):
         self.assertEqual(self.found()[0]["weeks"], one["weeks"])
 
     def asked(self, percent, *flags, online=True, error=None, **config):
-        """The card and every start of a program in a run, with what grok 1.0.122 answers."""
+        """The card and every start of grok in a run. The stand-in answers as grok 1.0.122 does: a
+        moment later, and not at all once its input has ended."""
         tm.ONLINE_LOOKUP[0] = online
         row = json.loads(self.line(0, percent, **config))["ctx"]
         answer = {"error": error} if error else {"result": {"config": row["config"], "subscription_tier": "SuperGrok"}}
-        printed = "\n".join(json.dumps(x) for x in ({"jsonrpc": "2.0", "id": 1, "result": {}}, {"method": "_x.ai/models/update"},
-                                                    dict(answer, jsonrpc="2.0", id=2)))
+        program, starts = os.path.join(self.tmp, "grok-program"), os.path.join(self.tmp, "starts")
+        with open(program, "w") as f:
+            f.write(f"""#!{sys.executable}
+import json, select, sys
+open({starts!r}, "a").write("x")
+for line in iter(sys.stdin.readline, ""):
+    asked = json.loads(line)
+    print(json.dumps({{"id": 1, "result": {{}}}}), flush=True)
+    if asked["method"] == "_x.ai/billing":
+        if select.select([sys.stdin], [], [], 0.2)[0]:
+            break
+        print({json.dumps(dict(answer, jsonrpc="2.0", id=2))!r}, flush=True)
+""")
+        os.chmod(program, 0o755)
+        open(starts, "w").close()
         with unittest.mock.patch.object(tm, "daily_price_check"), \
                 unittest.mock.patch.object(tm, "resolve_prices", return_value=[]), \
-                unittest.mock.patch.object(limits, "grok_programs", return_value=["/x/grok"]), \
-                unittest.mock.patch.object(limits.subprocess, "run", return_value=unittest.mock.Mock(stdout=printed)) as run:
+                unittest.mock.patch.object(limits, "grok_programs", return_value=[program]):
             found = json.loads(cli("--summary-json", *flags))["subscriptions"]
-        return [x["percent"] for one in found for x in one["limits"]], run.call_count
+        return [x["percent"] for one in found for x in one["limits"]], os.path.getsize(starts)
 
     def test_grok_is_asked_and_not_only_its_log(self):
         """The card said 1% two days after grok last ran, when the plan, used from Hermes and the Grok
