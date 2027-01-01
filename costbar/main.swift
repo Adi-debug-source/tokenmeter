@@ -145,7 +145,7 @@ func cachingDearer(_ withoutCache: Double, _ withCache: Double) -> Bool {
     withCache - withoutCache > 1e-9 * max(withCache, withoutCache)
 }
 
-func loadSnapshot(plan: String, limits: Bool, credit: Bool) -> Snapshot {
+func loadSnapshot(plan: String, limits: Bool, credit: Bool, grok: Bool) -> Snapshot {
     var snap = Snapshot()
 
     guard FileManager.default.fileExists(atPath: engine) else {
@@ -156,7 +156,7 @@ func loadSnapshot(plan: String, limits: Bool, credit: Bool) -> Snapshot {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
     task.arguments = [engine, "--summary-json"] + (plan.isEmpty ? [] : ["--plan", plan])
-        + (limits ? ["--limits"] : []) + (credit ? [] : ["--no-credit"])
+        + (limits ? ["--limits"] : []) + (credit ? [] : ["--no-credit"]) + (grok ? [] : ["--no-grok"])
     let pipe = Pipe()
     task.standardOutput = pipe
     // Not a Pipe, which nobody reads: one left unread holds the engine up for
@@ -178,12 +178,13 @@ func loadSnapshot(plan: String, limits: Bool, credit: Bool) -> Snapshot {
         return snap
     }
     guard let root = (try? JSONSerialization.jsonObject(with: out)) as? [String: Any] else {
-        // One from before 2.3.0 refuses --no-credit. It would ask for the
-        // credit that is switched off, so it is left to ask for nothing.
-        if !credit { return loadSnapshot(plan: plan, limits: false, credit: true) }
+        // One from before 2.3.0 refuses --no-credit, and one from before
+        // 2.3.1 --no-grok. It would ask for what is switched off, so it is
+        // left to ask for nothing.
+        if !credit || !grok { return loadSnapshot(plan: plan, limits: false, credit: true, grok: true) }
         // An engine that refuses the price, an older one among them, must not
         // cost the menu its figures.
-        if !plan.isEmpty { return loadSnapshot(plan: "", limits: limits, credit: credit) }
+        if !plan.isEmpty { return loadSnapshot(plan: "", limits: limits, credit: credit, grok: grok) }
         snap.failed = "no readable output"
         return snap
     }
@@ -658,8 +659,8 @@ final class PreferencesWindow: NSWindowController {
         beadsRow.arrangedSubviews.first?.setAccessibilityElement(false)
         stack.addArrangedSubview(beadsRow)
         stack.addArrangedSubview(caption("Drag the logos to any edge; right-click one to hide it. Every five minutes this asks "
-                                         + "Claude Code and Grok for your limits, using none, and Hermes Agent for OpenRouter, "
-                                         + "if on."))
+                                         + "Claude Code for your limits, using none, and, if on, Grok for xAI\u{2019}s and Hermes Agent "
+                                         + "for OpenRouter\u{2019}s."))
         choices = ChoicesList(width: Self.textWidth) { [controller] in controller.choose($0, $1) }
         stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
         stack.addArrangedSubview(choices)
@@ -1083,8 +1084,9 @@ final class Controller: NSObject, NSApplicationDelegate {
         if busy { return }
         busy = true
         let plan = planPrice, limits = showBeads, credit = choices.saved["host:openrouter"] != false
+        let grok = choices.saved["host:xai"] != false
         DispatchQueue.global(qos: .utility).async {
-            let s = loadSnapshot(plan: plan, limits: limits, credit: credit)
+            let s = loadSnapshot(plan: plan, limits: limits, credit: credit, grok: grok)
             DispatchQueue.main.async {
                 self.snap = s
                 if s.failed == nil {
@@ -1099,7 +1101,8 @@ final class Controller: NSObject, NSApplicationDelegate {
                 self.render()
                 // Changed while this one was running: asked again at once.
                 if plan != planPrice || limits != self.showBeads
-                    || credit != (self.choices.saved["host:openrouter"] != false) { self.refresh() }
+                    || credit != (self.choices.saved["host:openrouter"] != false)
+                    || grok != (self.choices.saved["host:xai"] != false) { self.refresh() }
             }
         }
     }

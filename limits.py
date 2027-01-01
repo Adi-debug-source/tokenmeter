@@ -47,6 +47,7 @@ import threading
 from adapters.common import parse_time
 
 ASK_SECONDS = 20
+LINE_LIMIT = 1 << 20  # of a program's answer: its real ones are a few KB
 # The menu bar runs under launchd, whose PATH has none of these.
 CLAUDE_PLACES = ("~/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
                  "~/.claude/local/claude",
@@ -312,7 +313,9 @@ def grok_programs() -> list:
 
 
 def grok_asked(now: float) -> dict | None:
-    """The plan's limit as the grok command gives it now, or None."""
+    """The plan's limit as the grok command gives it now, or None. Run it in a
+    thread that can be left behind: grok is stopped at the limit, but a child
+    of it, as of a wrapper script, can hold its output open for longer."""
     ask = "".join(json.dumps({"jsonrpc": "2.0", "id": n, "method": method, "params": params}) + "\n" for n, method, params in (
         (1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}}), (2, "_x.ai/billing", {})))
     for program in grok_programs()[:1]:
@@ -329,7 +332,7 @@ def grok_asked(now: float) -> dict | None:
             # of it, with the answer still on its way.
             grok.stdin.write(ask)
             grok.stdin.flush()
-            for line in grok.stdout:
+            for line in iter(lambda: grok.stdout.readline(LINE_LIMIT), ""):
                 answered, reading = _grok_answer(line, now)
                 if answered:
                     return reading
@@ -338,11 +341,16 @@ def grok_asked(now: float) -> dict | None:
         finally:
             # Left to stop by itself: it may be writing a renewed login down.
             try:
-                grok.communicate(timeout=5)
-            except (OSError, ValueError, subprocess.SubprocessError):
+                grok.stdin.close()
+            except OSError:
+                pass
+            try:
+                grok.wait(timeout=5)
+            except subprocess.TimeoutExpired:
                 grok.kill()
                 grok.wait()
             late.cancel()
+            grok.stdout.close()
     return None
 
 
@@ -352,7 +360,7 @@ def _grok_answer(line: str, now: float) -> tuple:
         answer = json.loads(line)
         if answer.get("id") != 2:
             return False, None
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return False, None
     try:
         return True, _grok_limit(answer["result"]["config"], answer["result"].get("subscription_tier"), now)
@@ -370,7 +378,8 @@ def _grok_limit(config, plan, asof) -> dict | None:
         return None
     # The nearest minute: the two ends are written a few milliseconds apart.
     minutes = round((end - start) / 60)
-    return {"plan": plan if isinstance(plan, str) else "", "asof": asof, "own_percent": None,
+    plan = "".join(filter(str.isprintable, plan))[:40] if isinstance(plan, str) else ""
+    return {"plan": plan, "asof": asof, "own_percent": None,
             "limits": [_limit(_window_name(minutes), percent, end, minutes * 60)]}
 
 

@@ -3866,12 +3866,12 @@ def follow_week(weeks: list, reading: dict, who: str) -> None:
         weeks.append({"who": who, "start": end - WEEK, "end": end, "percent": percent})
 
 
-def read_limits(ask: bool, now: float, credit: bool = True) -> dict:
+def read_limits(ask: bool, now: float, credit: bool = True, grok: bool = True) -> dict:
     """Every Claude and Codex account whose logs this run reads, xAI's plan as
-    Grok Build logs it, and OpenRouter's credit as Hermes Agent gives it, with
+    grok gives or logs it, and OpenRouter's credit as Hermes Agent gives it, with
     the newest limits of each: {subscription: {"reading", "who", "asked", "weeks", "home"}}. ask starts Claude
     Code, Grok and Hermes for them, at most every LIMITS_TTL seconds and never offline;
-    Hermes not without credit."""
+    Hermes not without credit, nor Grok without grok."""
     saved, out = _saved_limits(), {}
     was = json.dumps(saved)
     asking = grok_asking = None
@@ -3880,9 +3880,9 @@ def read_limits(ask: bool, now: float, credit: bool = True) -> dict:
         # is one allowance for all of them.
         xai = saved.get(XAI_PLAN) or {"reading": None, "who": "", "asked": 0.0, "weeks": []}
         answers, told = xai["reading"] and now - xai["reading"]["asof"] < 86400, []
-        if ask and ONLINE_LOOKUP[0] and not 0 <= now - xai["asked"] < (LIMITS_TTL if answers else CREDIT_RETRY):
+        if ask and grok and ONLINE_LOOKUP[0] and not 0 <= now - xai["asked"] < (LIMITS_TTL if answers else CREDIT_RETRY):
             xai = dict(xai, asked=now)
-            grok_asking = threading.Thread(target=lambda: told.append(limits.grok_asked(now)))
+            grok_asking = threading.Thread(target=lambda: told.append(limits.grok_asked(now)), daemon=True)
             grok_asking.start()
     if hermes_agent.NAME in active_adapters(every=True):
         one = out[OPENROUTER] = saved.get(OPENROUTER) or {"reading": None, "who": "", "asked": 0.0, "weeks": []}
@@ -3918,7 +3918,7 @@ def read_limits(ask: bool, now: float, credit: bool = True) -> dict:
             out[key] = dict(one, reading=reading, who=who)
     if grok_build.NAME in active_adapters(every=True):
         if grok_asking:
-            grok_asking.join()
+            grok_asking.join(limits.ASK_SECONDS + 5)  # grok_asked() says why not for ever
         read = limits.grok_logged(grok_build.files(adapter_roots(grok_build.NAME))) + [r for r in told if r]
         reading = max(filter(None, [xai["reading"]] + read), key=lambda r: r["asof"], default=None)
         for each in sorted(read, key=lambda r: r["asof"]):
@@ -4186,7 +4186,7 @@ def print_subscriptions(found: list) -> None:
         print()
 
 
-def summary(ledger: bool = True, plan: float = 0.0, ask: bool = False, credit: bool = True) -> dict:
+def summary(ledger: bool = True, plan: float = 0.0, ask: bool = False, credit: bool = True, grok: bool = True) -> dict:
     """Everything the menu bar needs, from a single pass over the logs.
 
     Always today, the last 7 and 30 days and all time, in dollars with the
@@ -4199,7 +4199,7 @@ def summary(ledger: bool = True, plan: float = 0.0, ask: bool = False, credit: b
     paths = transcripts()
     now, accounts = time.time(), {}
     # Beside the count, which takes about as long as Claude Code's answer.
-    reader = threading.Thread(target=lambda: accounts.update(read_limits(ask, now, credit)))
+    reader = threading.Thread(target=lambda: accounts.update(read_limits(ask, now, credit, grok)))
     reader.start()
     whole = settled_tally(paths)[0] if whole_history(ledger) else collect_views(paths, ledger=ledger)[0]
     overall, groups, _meta, unknown = whole.result()
@@ -5031,6 +5031,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="with --html, write the dashboard without opening it")
     output.add_argument("--limits", action="store_true", help=argparse.SUPPRESS)
     output.add_argument("--no-credit", action="store_true", help=argparse.SUPPRESS)
+    output.add_argument("--no-grok", action="store_true", help=argparse.SUPPRESS)
     output.add_argument("--summary-json", action="store_true",
                         help="everything the menu bar shows, as JSON: today, the last 7 "
                              "and 30 days, all time, models and notes")
@@ -5308,7 +5309,7 @@ def main(argv=None) -> None:
     # mistyped TOKENMETER_CURRENCY cannot blank it.
     if args.summary_json:
         print(json.dumps(summary(ledger=not args.no_ledger, plan=plan_price(args), ask=args.limits,
-                                 credit=not args.no_credit)))
+                                 credit=not args.no_credit, grok=not args.no_grok)))
         # After the output, and at most once a day: see daily_price_check().
         daily_price_check()
         return

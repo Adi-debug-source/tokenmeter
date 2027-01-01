@@ -23,6 +23,7 @@ At the same times, and stopped by the same two switches, it starts `grok agent
 stdio` if the `grok` command is on the Mac and has been used, sends it no
 prompt, and asks it for the plan's billing. Grok asks xAI under its own login.
 Tokenmeter reads only the percentage used, the period and the plan's name.
+With xAI switched off in the app's Preferences, only `--subscriptions` runs it.
 
 At the same times, and stopped by the same two switches, it runs `hermes usage
 --provider openrouter --json` if Hermes Agent is on the Mac and has been used.

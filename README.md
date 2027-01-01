@@ -92,7 +92,7 @@ Only what can be read exactly has a logo to begin with: a plan's limit, or the c
 
 **You choose which are shown.** Preferences lists every plan, account and credit found on your Mac, each with a switch, and says why any is left out: a second Codex folder nothing has been run from, which may be a copy; a plan not read for a month; a provider with nothing left to read, which would show its cost only. Right-click a logo to hide it there and then. A choice changes only the logos, never a total, a report or the ledger.
 
-It is off until you switch it on in Preferences. While it is on, Claude Code is asked for your limits every five minutes, which uses none of them ([what that sends](#privacy)). Codex's limits come from its logs and have not yet been checked against a real one. Grok's are asked of your own `grok` command, at the same times; when it cannot answer, the last figure in its log is shown with its age.
+It is off until you switch it on in Preferences. While it is on, Claude Code is asked for your limits every five minutes, which uses none of them ([what that sends](#privacy)). Codex's limits come from its logs and have not yet been checked against a real one. Grok's are asked of your own `grok` command, at the same times, or hourly once it has not answered for a day; when it cannot answer, the last figure in its log is shown with its age.
 
 <br clear="right">
 
@@ -209,7 +209,7 @@ Tokenmeter runs on your Mac and reports to nobody.
 - **Writes:** its ledger of token counts, `~/.claude/cost-ledger.jsonl`, a few caches beside the engine, and the dashboard page you ask for. The ledger holds tokens, never prompts, replies or money.
 - **Sends:** nothing about you. It fetches public price lists, pricing pages and exchange rates; the one thing that ever names anything of yours is a lookup of an OpenAI model no table has, whose address carries the model's name. `--offline` or `TOKENMETER_OFFLINE=1` stops every request.
 - **Asks Claude Code**, only while your plans are shown at the screen's edge or when you run `--subscriptions`: it starts your own Claude Code with no prompt, and that asks Anthropic for your limits, signed in as you, as its `/usage` screen does. Tokenmeter never sees the login. The two switches above stop this as well.
-- **Asks Grok**, if you have used the `grok` command and at the same times: it starts your own `grok` with no prompt, and that asks xAI for your plan's limit, signed in as you. No session is made, Tokenmeter never sees the login, and the same two switches stop it.
+- **Asks Grok**, if you have used the `grok` command and at the same times: it starts your own `grok` with no prompt, and that asks xAI for your plan's limit, signed in as you. No session is made, Tokenmeter never sees the login, and the same two switches stop it. So does switching xAI off in Preferences, for the logos. Each time adds about 10 KB to grok's own log, which grok trims.
 - **Asks Hermes Agent**, if you have it and at the same times: it runs `hermes usage --provider openrouter`, and Hermes asks OpenRouter for the credit left, with the key you gave Hermes. Tokenmeter never sees the key, and the same two switches stop it. So does switching OpenRouter off in Preferences, for the logos.
 - **No account, no key, no telemetry.** There is nothing to sign in to.
 

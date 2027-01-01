@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import unittest.mock
@@ -535,6 +536,39 @@ for line in iter(sys.stdin.readline, ""):
         self.logged(self.line(60, 20))
         self.now += tm.CREDIT_RETRY
         self.assertEqual(self.asked(None, "--limits"), ([20], 1))
+
+    def test_xai_switched_off_is_not_asked(self):
+        self.logged(self.line(2 * 86400, 1))
+        self.assertEqual(self.asked(3, "--limits", "--no-grok"), ([1], 0))
+        self.assertEqual(self.asked(3, "--limits"), ([3], 1))
+
+    def test_a_grok_that_hangs_or_prints_nonsense_is_given_up(self):
+        """Only the program started is stopped at the limit: a child of it, as of a wrapper script, held its
+        output open, and the menu lost every figure for as long as that ran. JSON nested too deep ended the reader."""
+        self.logged(self.line(60, 20))
+        program = os.path.join(self.tmp, "grok-program")
+        deep = "print('{\"id\": 2, \"a\": ' + '[' * 100000 + ']' * 100000 + '}')"
+        tm.ONLINE_LOOKUP[0] = True
+        for script in ("#!/bin/sh\nsleep 12\nexit 0\n", f"#!{sys.executable}\n{deep}\n",
+                       f"#!{sys.executable}\nprint('x' * 5000000)\n", "not a program"):
+            with open(program, "w") as f:
+                f.write(script)
+            os.chmod(program, 0o755)
+            self.now += tm.LIMITS_TTL
+            began = time.monotonic()
+            with unittest.mock.patch.object(limits, "grok_programs", return_value=[program]), \
+                    unittest.mock.patch.object(limits, "ASK_SECONDS", 1), \
+                    unittest.mock.patch.object(threading, "excepthook") as died:
+                read = tm.read_limits(True, self.now)
+            self.assertEqual(read["host:xai"]["reading"]["limits"][0]["percent"], 20, script[:40])
+            self.assertEqual((read["host:xai"]["asked"], died.call_count), (self.now, 0), script[:40])
+            self.assertLess(time.monotonic() - began, 9, script[:40])
+
+    def test_a_plan_s_name_is_plain_text(self):
+        """It is printed in the terminal, where control characters act."""
+        row = json.loads(self.line(60, 20))
+        row["ctx"]["subscriptionTier"] = "Super\x1b[31mGrok" + "k" * 99
+        self.assertEqual(limits._grok_reading(json.dumps(row))["plan"], ("Super[31mGrok" + "k" * 99)[:40])
 
     def test_a_period_that_is_not_a_week_is_not_called_one(self):
         self.logged(self.line(60, 20, days=30))

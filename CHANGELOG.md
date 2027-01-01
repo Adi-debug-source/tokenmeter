@@ -7,7 +7,8 @@
   or the Grok Build app, was missing until the next run. `grok` is now asked
   every five minutes while the logos are shown, and by `--subscriptions`, with
   no prompt and none of the limit used. When it cannot answer, the log's last
-  figure is shown with its age, as before.
+  figure is shown with its age, as before, and after a day it is asked hourly.
+- Switching xAI off in Preferences stops this.
 
 ## 2.3.0, 31 December 2026
 
