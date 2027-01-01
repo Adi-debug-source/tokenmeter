@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import unittest.mock
@@ -465,6 +466,8 @@ class TestGrok(Subscriptions):
             self.spent(60)
             self.assertEqual(self.found(), [], config)
             self.assertEqual(limits.grok_logged([self.log]), [], config)
+        self.logged('{"msg": "billing: fetched credits config", "ctx": ' + "[" * 100000 + "]" * 100000 + "}", self.line(60, 20))
+        self.assertEqual([x["percent"] for x in limits.grok_logged([self.log])[0]["limits"]], [20])
 
     def test_another_login_is_not_measured_against_the_last_ones_week(self):
         """The line names no account. A newer reading whose week ends sooner is another login's, and its
@@ -485,6 +488,89 @@ class TestGrok(Subscriptions):
         one, = self.found()
         self.assertEqual([(w["percent"], w["total"]) for w in one["weeks"]], [(80, 4.0)])
         self.assertEqual(self.found()[0]["weeks"], one["weeks"])
+
+    def asked(self, percent, *flags, online=True, error=None, **config):
+        """The card and every start of grok in a run. The stand-in answers as grok 1.0.122 does: a
+        moment later, and not at all once its input has ended."""
+        tm.ONLINE_LOOKUP[0] = online
+        row = json.loads(self.line(0, percent, **config))["ctx"]
+        answer = {"error": error} if error else {"result": {"config": row["config"], "subscription_tier": "SuperGrok"}}
+        program, starts = os.path.join(self.tmp, "grok-program"), os.path.join(self.tmp, "starts")
+        with open(program, "w") as f:
+            f.write(f"""#!{sys.executable}
+import json, select, sys
+open({starts!r}, "a").write("x")
+for line in iter(sys.stdin.readline, ""):
+    asked = json.loads(line)
+    print(json.dumps({{"id": 1, "result": {{}}}}), flush=True)
+    if asked["method"] == "_x.ai/billing":
+        if select.select([sys.stdin], [], [], 0.2)[0]:
+            break
+        print({json.dumps(dict(answer, jsonrpc="2.0", id=2))!r}, flush=True)
+""")
+        os.chmod(program, 0o755)
+        open(starts, "w").close()
+        with unittest.mock.patch.object(tm, "daily_price_check"), \
+                unittest.mock.patch.object(tm, "resolve_prices", return_value=[]), \
+                unittest.mock.patch.object(limits, "grok_programs", return_value=[program]):
+            found = json.loads(cli("--summary-json", *flags))["subscriptions"]
+        return [x["percent"] for one in found for x in one["limits"]], os.path.getsize(starts)
+
+    def test_grok_is_asked_and_not_only_its_log(self):
+        """The card said 1% two days after grok last ran, when the plan, used from Hermes and the Grok
+        Build app, stood at 3% (1 January 2027). Asked only for the logos, every five minutes, never offline."""
+        self.logged(self.line(2 * 86400, 1))
+        self.assertEqual(self.asked(3), ([1], 0))
+        self.assertEqual(self.asked(3, "--limits", online=False), ([1], 0))
+        self.assertEqual(self.asked(3, "--limits"), ([3], 1))
+        self.assertEqual(self.found()[0]["as_of"], "")
+        self.assertEqual(self.asked(4, "--limits"), ([3], 0))
+        self.now += tm.LIMITS_TTL
+        self.assertEqual(self.asked(4, "--limits"), ([4], 1))
+
+    def test_a_grok_that_does_not_answer_leaves_the_log_s_figure(self):
+        """Signed out, or of another shape after an update: the last figure stays, and with none at
+        all grok is not started again for an hour."""
+        self.logged("")
+        refused = {"code": -32000, "message": "Authentication required"}
+        self.assertEqual(self.asked(3, "--limits", error=refused), ([], 1))
+        self.assertEqual(self.asked(3, "--limits", error=refused), ([], 0))
+        self.logged(self.line(60, 20))
+        self.now += tm.CREDIT_RETRY
+        self.assertEqual(self.asked(None, "--limits"), ([20], 1))
+
+    def test_xai_switched_off_is_not_asked(self):
+        self.logged(self.line(2 * 86400, 1))
+        self.assertEqual(self.asked(3, "--limits", "--no-grok"), ([1], 0))
+        self.assertEqual(self.asked(3, "--limits"), ([3], 1))
+
+    def test_a_grok_that_hangs_or_prints_nonsense_is_given_up(self):
+        """Only the program started is stopped at the limit: a child of it, as of a wrapper script, held its
+        output open, and the menu lost every figure for as long as that ran. JSON nested too deep ended the reader."""
+        self.logged(self.line(60, 20))
+        program = os.path.join(self.tmp, "grok-program")
+        deep = "print('{\"id\": 2, \"a\": ' + '[' * 100000 + ']' * 100000 + '}')"
+        tm.ONLINE_LOOKUP[0] = True
+        for script in ("#!/bin/sh\nsleep 12\nexit 0\n", f"#!{sys.executable}\n{deep}\n",
+                       f"#!{sys.executable}\nprint('x' * 5000000)\n", "not a program"):
+            with open(program, "w") as f:
+                f.write(script)
+            os.chmod(program, 0o755)
+            self.now += tm.LIMITS_TTL
+            began = time.monotonic()
+            with unittest.mock.patch.object(limits, "grok_programs", return_value=[program]), \
+                    unittest.mock.patch.object(limits, "ASK_SECONDS", 1), \
+                    unittest.mock.patch.object(threading, "excepthook") as died:
+                read = tm.read_limits(True, self.now)
+            self.assertEqual(read["host:xai"]["reading"]["limits"][0]["percent"], 20, script[:40])
+            self.assertEqual((read["host:xai"]["asked"], died.call_count), (self.now, 0), script[:40])
+            self.assertLess(time.monotonic() - began, 9, script[:40])
+
+    def test_a_plan_s_name_is_plain_text(self):
+        """It is printed in the terminal, where control characters act."""
+        row = json.loads(self.line(60, 20))
+        row["ctx"]["subscriptionTier"] = "Super\x1b[31mGrok" + "k" * 99
+        self.assertEqual(limits._grok_reading(json.dumps(row))["plan"], ("Super[31mGrok" + "k" * 99)[:40])
 
     def test_a_period_that_is_not_a_week_is_not_called_one(self):
         self.logged(self.line(60, 20, days=30))

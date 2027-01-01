@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.1, unreleased
+
+- **Grok's weekly limit is up to date.** It came only from the log the `grok`
+  command writes when it runs, so use of the plan elsewhere, as in Hermes Agent
+  or the Grok Build app, was missing until the next run. `grok` is now asked
+  every five minutes while the logos are shown, and by `--subscriptions`, with
+  no prompt and none of the limit used. When it cannot answer, the log's last
+  figure is shown with its age, as before, and after a day it is asked hourly.
+- Switching xAI off in Preferences stops this.
+
 ## 2.3.0, 31 December 2026
 
 - **You choose which plans have a logo at the screen's edge.** Preferences
