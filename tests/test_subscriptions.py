@@ -486,6 +486,43 @@ class TestGrok(Subscriptions):
         self.assertEqual([(w["percent"], w["total"]) for w in one["weeks"]], [(80, 4.0)])
         self.assertEqual(self.found()[0]["weeks"], one["weeks"])
 
+    def asked(self, percent, *flags, online=True, error=None, **config):
+        """The card and every start of a program in a run, with what grok 1.0.122 answers."""
+        tm.ONLINE_LOOKUP[0] = online
+        row = json.loads(self.line(0, percent, **config))["ctx"]
+        answer = {"error": error} if error else {"result": {"config": row["config"], "subscription_tier": "SuperGrok"}}
+        printed = "\n".join(json.dumps(x) for x in ({"jsonrpc": "2.0", "id": 1, "result": {}}, {"method": "_x.ai/models/update"},
+                                                    dict(answer, jsonrpc="2.0", id=2)))
+        with unittest.mock.patch.object(tm, "daily_price_check"), \
+                unittest.mock.patch.object(tm, "resolve_prices", return_value=[]), \
+                unittest.mock.patch.object(limits, "grok_programs", return_value=["/x/grok"]), \
+                unittest.mock.patch.object(limits.subprocess, "run", return_value=unittest.mock.Mock(stdout=printed)) as run:
+            found = json.loads(cli("--summary-json", *flags))["subscriptions"]
+        return [x["percent"] for one in found for x in one["limits"]], run.call_count
+
+    def test_grok_is_asked_and_not_only_its_log(self):
+        """The card said 1% two days after grok last ran, when the plan, used from Hermes and the Grok
+        Build app, stood at 3% (1 January 2027). Asked only for the logos, every five minutes, never offline."""
+        self.logged(self.line(2 * 86400, 1))
+        self.assertEqual(self.asked(3), ([1], 0))
+        self.assertEqual(self.asked(3, "--limits", online=False), ([1], 0))
+        self.assertEqual(self.asked(3, "--limits"), ([3], 1))
+        self.assertEqual(self.found()[0]["as_of"], "")
+        self.assertEqual(self.asked(4, "--limits"), ([3], 0))
+        self.now += tm.LIMITS_TTL
+        self.assertEqual(self.asked(4, "--limits"), ([4], 1))
+
+    def test_a_grok_that_does_not_answer_leaves_the_log_s_figure(self):
+        """Signed out, or of another shape after an update: the last figure stays, and with none at
+        all grok is not started again for an hour."""
+        self.logged("")
+        refused = {"code": -32000, "message": "Authentication required"}
+        self.assertEqual(self.asked(3, "--limits", error=refused), ([], 1))
+        self.assertEqual(self.asked(3, "--limits", error=refused), ([], 0))
+        self.logged(self.line(60, 20))
+        self.now += tm.CREDIT_RETRY
+        self.assertEqual(self.asked(None, "--limits"), ([20], 1))
+
     def test_a_period_that_is_not_a_week_is_not_called_one(self):
         self.logged(self.line(60, 20, days=30))
         self.assertEqual([x["name"] for x in self.found()[0]["limits"]], ["30 days"])

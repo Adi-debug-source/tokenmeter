@@ -3870,11 +3870,20 @@ def read_limits(ask: bool, now: float, credit: bool = True) -> dict:
     """Every Claude and Codex account whose logs this run reads, xAI's plan as
     Grok Build logs it, and OpenRouter's credit as Hermes Agent gives it, with
     the newest limits of each: {subscription: {"reading", "who", "asked", "weeks", "home"}}. ask starts Claude
-    Code and Hermes for them, at most every LIMITS_TTL seconds and never offline;
+    Code, Grok and Hermes for them, at most every LIMITS_TTL seconds and never offline;
     Hermes not without credit."""
     saved, out = _saved_limits(), {}
     was = json.dumps(saved)
-    asking = None
+    asking = grok_asking = None
+    if grok_build.NAME in active_adapters(every=True):
+        # Under the name of xAI's calls, whichever harness made them: the plan
+        # is one allowance for all of them.
+        xai = saved.get(XAI_PLAN) or {"reading": None, "who": "", "asked": 0.0, "weeks": []}
+        answers, told = xai["reading"] and now - xai["reading"]["asof"] < 86400, []
+        if ask and ONLINE_LOOKUP[0] and not 0 <= now - xai["asked"] < (LIMITS_TTL if answers else CREDIT_RETRY):
+            xai = dict(xai, asked=now)
+            grok_asking = threading.Thread(target=lambda: told.append(limits.grok_asked(now)))
+            grok_asking.start()
     if hermes_agent.NAME in active_adapters(every=True):
         one = out[OPENROUTER] = saved.get(OPENROUTER) or {"reading": None, "who": "", "asked": 0.0, "weeks": []}
         answers = one["reading"] and now - one["reading"]["asof"] < 86400
@@ -3908,15 +3917,16 @@ def read_limits(ask: bool, now: float, credit: bool = True) -> dict:
                 follow_week(one["weeks"], reading, who)
             out[key] = dict(one, reading=reading, who=who)
     if grok_build.NAME in active_adapters(every=True):
-        # Under the name of xAI's calls, whichever harness made them: the plan
-        # is one allowance for all of them.
-        one = saved.get(XAI_PLAN) or {"reading": None, "who": "", "asked": 0.0, "weeks": []}
-        logged = limits.grok_logged(grok_build.files(adapter_roots(grok_build.NAME)))
-        reading = max(filter(None, [one["reading"]] + logged), key=lambda r: r["asof"], default=None)
-        for each in logged:
-            follow_week(one["weeks"], each, "")
+        if grok_asking:
+            grok_asking.join()
+        read = limits.grok_logged(grok_build.files(adapter_roots(grok_build.NAME))) + [r for r in told if r]
+        reading = max(filter(None, [xai["reading"]] + read), key=lambda r: r["asof"], default=None)
+        for each in sorted(read, key=lambda r: r["asof"]):
+            follow_week(xai["weeks"], each, "")
         if reading:
-            out[XAI_PLAN] = dict(one, reading=reading)
+            out[XAI_PLAN] = dict(xai, reading=reading)
+        else:
+            saved[XAI_PLAN] = xai  # when it was asked, so it is not asked again at once
     if asking:
         asking.join()
     if OPENROUTER in out:

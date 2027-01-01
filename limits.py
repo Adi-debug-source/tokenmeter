@@ -16,11 +16,13 @@ desktop app.
 Codex: its sessions carry rate_limits on their token_count lines
 (adapters/codex.py). Unverified, as that reader is.
 
-Grok: the grok command writes its plan's limit to the log its reader reads
-(adapters/grok_build.py) each time it fetches it, with the week it is of.
-What it says is as old as grok's last run: use of the plan elsewhere since,
-as in Hermes Agent, is in xAI's figure and not in this one. The line is
-undocumented (1.0.122, 30 December 2026), so one of another shape is left out.
+Grok: the grok command answers for itself too. It is started in the mode
+editors use (grok agent stdio), asked for its billing, and answers in about two
+seconds with no prompt sent and no session made. It also writes the limit to
+the log its reader reads (adapters/grok_build.py) each time it fetches it, with
+the week it is of, and that is used when grok cannot be asked, with its age.
+Both are undocumented (1.0.122, 1 January 2027), so whatever is of another
+shape is left out. "grok usage" is meant for this, but that version refuses.
 
 OpenRouter: Hermes Agent answers for the key it is set up with ("hermes
 usage"), in a second or two, and OpenRouter is asked by Hermes, never from
@@ -51,6 +53,8 @@ CLAUDE_PLACES = ("~/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/
                  "~/Library/Application Support/Claude/claude-code/*/claude.app/Contents/MacOS/claude")
 HERMES_PLACES = ("~/.local/bin/hermes", "/opt/homebrew/bin/hermes", "/usr/local/bin/hermes",
                  "/Applications/Hermes Agent.app/Contents/Resources/agent-payload/bin/hermes")
+GROK_PLACES = ("~/.local/bin/grok", "~/.grok/bin/grok", "/opt/homebrew/bin/grok", "/usr/local/bin/grok")
+GROK_ASK = ["agent", "--no-leader", "stdio"]
 HERMES_ASK = ["usage", "--provider", "openrouter", "--json"]
 CLAUDE_ASK = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
               "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config"]
@@ -294,12 +298,46 @@ def grok_logged(paths: list) -> list:
 def _grok_reading(line: str) -> dict | None:
     try:
         row = json.loads(line)
-        config, plan, asof = row["ctx"]["config"], row["ctx"].get("subscriptionTier"), _epoch(row["ts"])
+        if row.get("msg") != GROK_LINE:
+            return None
+        return _grok_limit(row["ctx"]["config"], row["ctx"].get("subscriptionTier"), _epoch(row["ts"]))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def grok_programs() -> list:
+    found = [shutil.which("grok")] + [os.path.expanduser(p) for p in GROK_PLACES]
+    return [p for p in found if p and os.access(p, os.X_OK)]
+
+
+def grok_asked(now: float) -> dict | None:
+    """The plan's limit as the grok command gives it now, or None."""
+    ask = "".join(json.dumps({"jsonrpc": "2.0", "id": n, "method": method, "params": params}) + "\n" for n, method, params in (
+        (1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}}), (2, "_x.ai/billing", {})))
+    for program in grok_programs()[:1]:
+        try:
+            out = subprocess.run([program] + GROK_ASK, input=ask, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd="/",
+                                 env=dict(os.environ, GROK_DISABLE_AUTOUPDATER="1"), timeout=ASK_SECONDS,
+                                 encoding="utf-8").stdout
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        for line in out.splitlines():
+            try:
+                answer = json.loads(line)
+                if answer.get("id") == 2:
+                    return _grok_limit(answer["result"]["config"], answer["result"].get("subscription_tier"), now)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                continue
+    return None
+
+
+def _grok_limit(config, plan, asof) -> dict | None:
+    try:
         start, end = (moment(_epoch(config["currentPeriod"][k])) for k in ("start", "end"))
         percent = _number(config["creditUsagePercent"])
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
-    if row.get("msg") != GROK_LINE or None in (asof, start, end, percent) or end <= start:
+    if None in (asof, start, end, percent) or end <= start:
         return None
     # The nearest minute: the two ends are written a few milliseconds apart.
     minutes = round((end - start) / 60)
