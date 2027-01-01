@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.1, unreleased
+## 2.3.1, 1 January 2027
 
 - **Grok's weekly limit is up to date.** It came only from the log the `grok`
   command writes when it runs, so use of the plan elsewhere, as in Hermes Agent
