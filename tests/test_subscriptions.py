@@ -466,6 +466,8 @@ class TestGrok(Subscriptions):
             self.spent(60)
             self.assertEqual(self.found(), [], config)
             self.assertEqual(limits.grok_logged([self.log]), [], config)
+        self.logged('{"msg": "billing: fetched credits config", "ctx": ' + "[" * 100000 + "]" * 100000 + "}", self.line(60, 20))
+        self.assertEqual([x["percent"] for x in limits.grok_logged([self.log])[0]["limits"]], [20])
 
     def test_another_login_is_not_measured_against_the_last_ones_week(self):
         """The line names no account. A newer reading whose week ends sooner is another login's, and its

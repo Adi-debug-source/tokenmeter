@@ -1410,7 +1410,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         chosen.choose(one.id, on, leftOut: one.leftOut)
         UserDefaults.standard.set(chosen.saved, forKey: Choices.key)
         render()
-        if one.kind == "credit" { refresh() }
+        if one.kind == "credit" || one.id == "host:xai" { refresh() }
     }
 
     @objc func openPreferences() {

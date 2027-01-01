@@ -303,7 +303,7 @@ def _grok_reading(line: str) -> dict | None:
         if row.get("msg") != GROK_LINE:
             return None
         return _grok_limit(row["ctx"]["config"], row["ctx"].get("subscriptionTier"), _epoch(row["ts"]))
-    except (ValueError, TypeError, KeyError, AttributeError):
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return None
 
 
