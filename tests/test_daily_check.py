@@ -293,6 +293,11 @@ class TestTheNote(Pages):
         tm._PRICE_STATE["loaded"] = False
         self.check(text)
 
+    def test_a_model_the_table_has_since_gained_is_not_said_to_be_missing(self):
+        """An update that added grok-5-beta went on saying the table lacked it until the next day."""
+        self.save_state(tried=TODAY.isoformat(), unlisted=["alpha-big"], differs_since=TODAY.isoformat())
+        self.assertNotIn("lacks", self.note()[1])
+
     def test_an_unreadable_page_warns_whatever_it_listed_before(self):
         """The differences of the last good read are kept through failures.
         With one in a model nobody here used, the note stopped at that, as

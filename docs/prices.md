@@ -205,10 +205,11 @@ Source: <https://aistudio.google.com/docs/pricing>. Last verified 19 Dec 2026, c
 
 ## xAI
 
-Source: <https://docs.x.ai/developers/pricing>. Last verified 20 Nov 2026, checked against the published page; not yet against a real bill.
+Source: <https://docs.x.ai/developers/pricing>. Last verified 2 Jan 2027, checked against the published page; not yet against a real bill.
 
 | Model | Input | Cached input | Cache write | Output | Also |
 |---|---:|---:|---:|---:|---|
+| `grok-5-beta` | $1 | $0.10 | - | $3 | over 256K prompt tokens: input x2, output x2; fast $2 / $6 |
 | `grok-4.7` | $2 | $0.50 | - | $6 | over 200K prompt tokens: input x2, output x2; fast $4 / $12 |
 | `grok-4.6` | $2 | $0.50 | - | $6 | over 200K prompt tokens: input x2, output x2; fast $4 / $12 |
 | `grok-4.5` | $2 | $0.30 | - | $6 | over 200K prompt tokens: input x2, output x2; fast $4 / $12; also grok-4.5-latest, grok-build-latest |

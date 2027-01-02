@@ -254,6 +254,29 @@ class TestHostServedOpenWeights(NamesBase):
         self.assertEqual(tm.maker_name("opencode", "opencode", "big-pickle"),
                          ("opencode", "big-pickle"))
 
+    def test_a_free_route_and_a_host_behind_claude_code_price_at_the_makers_table(self):
+        """Guards OpenRouter's free GLM-5.3 missing the table its paid route uses, and a host's
+        model called through Claude Code being charged as Claude's flagship."""
+        self.assertEqual(tm.maker_name("hermes-agent", "openrouter", "z-ai/glm-5.3:free"), ("zai", "glm-5.3"))
+        self.assertEqual(tm.maker_name("hermes-agent", "nous", "moonshotai/kimi-k3"), ("moonshot", "kimi-k3"))
+        for model, want in (("z-ai/glm-5.3", ("zai", "glm-5.3")), ("glm-5.3", ("zai", "glm-5.3")),
+                            ("some/model", ("openrouter", "some/model")), ("some-model", ("anthropic", "some-model")),
+                            ("claude-new-9", ("anthropic", "claude-new-9")),
+                            ("anthropic/claude-opus-5.5", ("anthropic", "claude-opus-5-5")),
+                            ("~anthropic/claude-haiku-latest", ("openrouter", "~anthropic/claude-haiku-latest")),
+                            ("someone/glm-claude-mix", ("openrouter", "someone/glm-claude-mix")),
+                            ("bedrock/us.anthropic.claude-new-9", ("anthropic", "bedrock/us.anthropic.claude-new-9"))):
+            self.assertEqual(tm.maker_name("claude-code", "anthropic", model), want)
+        # An id two makers list says nothing of whose it is.
+        with unittest.mock.patch.dict(tm.TABLES, {"another": tm.TABLES["zai"]}):
+            self.assertEqual(tm.maker_name("claude-code", "anthropic", "glm-5.3"), ("anthropic", "glm-5.3"))
+
+    def test_a_dated_name_is_priced_as_the_model_is(self):
+        """Guards the same open-weight model costing $0.18 under one name and $0.02 under its dated one."""
+        for model in ("z-ai/glm-5.3-20260816", "z-ai/glm-5.3-20260816:free"):
+            self.assertEqual(tm.maker_name("import", "openrouter", model), ("zai", "glm-5.3"))
+        self.assertEqual(tm.maker_name("import", "anthropic", "some/model"), ("anthropic", "some/model"))
+
     def test_kimi_code_bare_k3_is_moonshots_kimi_k3_for_that_harness_only(self):
         """Guards Kimi Code's bare "k3" (the model as sent, never the alias kimi-code/k3) pricing
         at Moonshot's fallback as an unrecognised id, and guards the opposite mistake: another

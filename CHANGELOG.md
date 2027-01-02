@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.4.0, 2 January 2027
+
+- **Every model on OpenRouter and Nous Portal has a price.** One that no table
+  and no LiteLLM entry covered was counted at $0.00 under a 'no price' warning.
+  Its price now comes from the host's own public list, long prompts and
+  cheaper hours included, and is labelled as looked up. If you use either,
+  your total may rise. OpenRouter's automatic routers, which have no price of
+  their own, and a few entries with a fee for each request or several
+  long-prompt prices keep the warning.
+- **A free model is said to be free**, and no longer warned about. A free route
+  to an open-weight model whose maker has a table, as `z-ai/glm-5.3:free`, is
+  priced at the maker's rate, as its paid route always was.
+- **Another maker's model called through Claude Code is priced as itself**,
+  from the maker (`glm-5.3`) when a table has it, or from a host
+  (`z-ai/glm-5.3`) when a table or OpenRouter's list does. It was charged at
+  Claude's flagship rate, so if you point Claude Code at another service your
+  total may fall. Any other still is, and is flagged.
+- **Open-weight models on Nous Portal are priced at their maker's rate**, as
+  OpenRouter's are.
+- Prices looked up online share one note for each list they came from. Those
+  from a host's own list no longer ask for attention in the menu.
+- A looked-up price whose cache write, long-prompt or hourly part changes is
+  updated at its weekly check, from that day on. Only changes to input, output
+  and cache reads were noticed.
+- `grok-5-beta` is in xAI's table, at the half price it has during its beta.
+
 ## 2.3.1, 1 January 2027
 
 - **Grok's weekly limit is up to date.** It came only from the log the `grok`

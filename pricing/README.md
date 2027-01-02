@@ -173,6 +173,9 @@ ledger rows alike. The ledger keeps the spelling as recorded.
 - Map an open-weight model wherever it was served, because it is priced at
   its maker's rate. Do not map a frontier model bought per token through a
   host: it keeps the host's price through the lookup.
+- Nous Portal writes its ids as OpenRouter does, so OpenRouter's entries serve
+  both, and a free route needs none of its own: the `:free` ending is taken off
+  before the map is asked.
 - An entry never overrides a table: a call whose recorded table already
   lists its id (exactly, by `ALIASES` or by `SNAPSHOT`) keeps that price. An
   entry whose table is not registered, or whose id that table lacks, is
