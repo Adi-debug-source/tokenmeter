@@ -414,8 +414,9 @@ names them, and another host with that format is one line there.
 
 - `_row_from_host()` turns an entry into a price row: a free model, one
   long-prompt tier, and one discount by the hour. An entry it cannot hold is
-  refused, so the model keeps its 'no price' warning. Two Qwen models with two
-  tiers were the only text models refused for that on 2 January 2027.
+  refused, so the model keeps its 'no price' warning. On 2 January 2027 that
+  was the routers, three music models with a fee for each request, and two
+  Qwen models with two tiers.
 - An id ending `:free` that the list no longer has is priced at nothing: free
   routes come and go within weeks, and the ending is the host's own word.
 - When the lookup gains a source, raise `LOOKUP_SOURCES`. That clears 'found

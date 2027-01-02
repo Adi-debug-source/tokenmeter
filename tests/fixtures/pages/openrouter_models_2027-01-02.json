@@ -2,6 +2,7 @@
  "data": [
   {
    "id": "deepseek/deepseek-v4.1-flash-1214",
+   "canonical_slug": "deepseek/deepseek-v4.1-flash-20261214",
    "pricing": {
     "prompt": "0.00000015",
     "completion": "0.0000006",
@@ -91,6 +92,7 @@
   },
   {
    "id": "minimax/minimax-m3.1-flash",
+   "canonical_slug": "minimax/minimax-m3.1-flash-20261019",
    "pricing": {
     "prompt": "0.00000015",
     "completion": "0.0000006",
@@ -115,6 +117,7 @@
   },
   {
    "id": "prime-intellect/intellect-4",
+   "canonical_slug": "prime-intellect/intellect-4-20261218",
    "pricing": {
     "prompt": "0.0000001",
     "completion": "0.0000004",
@@ -123,6 +126,7 @@
   },
   {
    "id": "prime-intellect/intellect-4:free",
+   "canonical_slug": "prime-intellect/intellect-4-20261218",
    "pricing": {
     "prompt": "0",
     "completion": "0"
@@ -130,6 +134,7 @@
   },
   {
    "id": "anthropic/claude-haiku-5.5",
+   "canonical_slug": "anthropic/claude-haiku-5.5-20261007",
    "pricing": {
     "prompt": "0.0000001",
     "completion": "0.0000005",
@@ -151,6 +156,7 @@
   },
   {
    "id": "google/gemini-3.1-pro-preview",
+   "canonical_slug": "google/gemini-3.1-pro-preview-20260219",
    "pricing": {
     "prompt": "0.000002",
     "completion": "0.000012",
@@ -175,6 +181,7 @@
   },
   {
    "id": "qwen/qwen3.7-flash",
+   "canonical_slug": "qwen/qwen3.7-flash-20260727",
    "pricing": {
     "prompt": "0.00000003",
     "completion": "0.00000013",
@@ -200,6 +207,7 @@
   },
   {
    "id": "openrouter/auto",
+   "canonical_slug": "openrouter/auto",
    "pricing": {
     "prompt": "-1",
     "completion": "-1"
@@ -207,10 +215,27 @@
   },
   {
    "id": "google/lyria-4",
+   "canonical_slug": "google/lyria-4-20261215",
    "pricing": {
     "prompt": "0",
     "completion": "0",
     "request": "0.1"
+   }
+  },
+  {
+   "id": "openai/gpt-5.5-pro",
+   "canonical_slug": "openai/gpt-5.5-pro-20260423",
+   "pricing": {
+    "prompt": "0.00003",
+    "completion": "0.00018",
+    "web_search": "0.01",
+    "overrides": [
+     {
+      "min_prompt_tokens": 272000,
+      "prompt": "0.00006",
+      "completion": "0.00027"
+     }
+    ]
    }
   }
  ]

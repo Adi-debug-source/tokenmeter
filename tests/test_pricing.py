@@ -258,9 +258,13 @@ class TestHostServedOpenWeights(NamesBase):
         """Guards OpenRouter's free GLM-5.3 missing the table its paid route uses, and a host's
         model called through Claude Code being charged as Claude's flagship."""
         self.assertEqual(tm.maker_name("hermes-agent", "openrouter", "z-ai/glm-5.3:free"), ("zai", "glm-5.3"))
-        self.assertEqual(tm.maker_name("claude-code", "anthropic", "z-ai/glm-5.3"), ("zai", "glm-5.3"))
-        self.assertEqual(tm.maker_name("claude-code", "anthropic", "some/model"), ("openrouter", "some/model"))
-        self.assertEqual(tm.maker_name("claude-code", "anthropic", "claude-new-9"), ("anthropic", "claude-new-9"))
+        self.assertEqual(tm.maker_name("hermes-agent", "nous", "moonshotai/kimi-k3"), ("moonshot", "kimi-k3"))
+        for model, want in (("z-ai/glm-5.3", ("zai", "glm-5.3")), ("glm-5.3", ("zai", "glm-5.3")),
+                            ("some/model", ("openrouter", "some/model")), ("some-model", ("anthropic", "some-model")),
+                            ("claude-new-9", ("anthropic", "claude-new-9")),
+                            ("anthropic/claude-opus-5.5", ("anthropic", "claude-opus-5-5")),
+                            ("vertex_ai/claude-new-9", ("anthropic", "vertex_ai/claude-new-9"))):
+            self.assertEqual(tm.maker_name("claude-code", "anthropic", model), want)
         self.assertEqual(tm.maker_name("import", "anthropic", "some/model"), ("anthropic", "some/model"))
 
     def test_kimi_code_bare_k3_is_moonshots_kimi_k3_for_that_harness_only(self):

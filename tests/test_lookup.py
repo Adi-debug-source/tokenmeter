@@ -227,6 +227,42 @@ class TestHostLists(Base):
         self.assertAlmostEqual(self.cost("anthropic/claude-haiku-5.5", inp=99_999), 0.0099999, places=12)
         self.assertAlmostEqual(self.cost("anthropic/claude-haiku-5.5", inp=100_000), 0.05, places=12)
 
+    def test_a_dear_model_with_no_cache_price_is_priced_in_both_tiers(self):
+        """GPT-5.5 Pro and seven more were refused, and the dearest models on the list cost $0.00."""
+        self.find("openai/gpt-5.5-pro")
+        # $30 in and $180 out; from 272,000 tokens $60 and $270. Reads are charged as input.
+        self.assertAlmostEqual(self.cost("openai/gpt-5.5-pro", inp=50_000, read=50_000, out=M), 183, places=9)
+        self.assertAlmostEqual(self.cost("openai/gpt-5.5-pro", inp=M, out=100_000), 87, places=9)
+
+    def test_cache_writes_are_priced_as_listed(self):
+        """Without them a 5-minute write cost 20% too little and a 1-hour one half."""
+        self.find("anthropic/claude-haiku-5.5")
+        # 10,000 of each at $0.125 and $0.20 a million.
+        self.assertAlmostEqual(self.cost("anthropic/claude-haiku-5.5", w5=10_000, w1=10_000), 0.00325, places=12)
+
+    def test_a_dated_name_is_the_model_it_is_the_date_of(self):
+        """The list gives a model's dated name too, which its free route shares at another price."""
+        self.assertEqual(self.find("prime-intellect/intellect-4-20261218")["in"], 0.1)
+
+    def test_each_host_is_asked_for_its_own_price_first(self):
+        """LiteLLM holds some of OpenRouter's models, at prices it copied."""
+        self.lists[tm.HOST_LISTS["nous"][1]] = json.dumps(
+            {"data": [{"id": "prime-intellect/intellect-4", "pricing": {"prompt": "0.000007", "completion": "0"}}]})
+        self.lists[tm.LITELLM_URL] = json.dumps({"openrouter/prime-intellect/intellect-4": {
+            "litellm_provider": "openrouter", "input_cost_per_token": 9e-6, "output_cost_per_token": 9e-6}})
+        self.assertEqual(self.find("prime-intellect/intellect-4")["in"], 0.1)
+        self.assertEqual(self.find("prime-intellect/intellect-4", "nous")["in"], 7)
+        self.assertEqual([url.split("/")[2] for _, url in tm.HOST_LISTS.values()],
+                         ["openrouter.ai", "inference-api.nousresearch.com"])
+
+    def test_any_part_of_a_price_that_changes_is_kept_from_that_day(self):
+        """A recheck that found only a new write, tier or hourly price kept the old one and called it checked."""
+        old = {"from": "", "in": 1, "out": 2, "cache_read_mult": 0.1, "write_mult": 1.25}
+        for change in ({"write_mult": 5}, {"write_1h_mult": 2}, {"long": {"over": 9, "in": 2, "out": 2}},
+                       {"off_peak": {"mult": 0.5, "peak_utc_hours": [[1, 4]], "peak_weekdays": [0]}}):
+            self.assertEqual(tm._merge_rows([old], [dict(old, **change)], "2027-01-09"),
+                             [old, dict(old, **change, **{"from": "2027-01-09"})])
+
     def test_what_a_row_cannot_say_is_refused(self):
         """A router's -1, two long-prompt tiers and a fee for each request."""
         for model in ("openrouter/auto", "qwen/qwen3.7-flash", "google/lyria-4"):
@@ -237,7 +273,11 @@ class TestHostLists(Base):
                     {"input_cache_read": "free"}, {"overrides": 7}, {"overrides": [3]},
                     {"overrides": [{"utc_start": 130, "utc_end": 400, "prompt": "0.000002"}]},
                     {"overrides": [{"utc_start": 100, "utc_end": 400, "prompt": "0.000002"}]},
-                    {"overrides": [{"min_prompt_tokens": "x", "prompt": "0.000002"}]}):
+                    {"overrides": [{"min_prompt_tokens": "x", "prompt": "0.000002"}]},
+                    {"overrides": [{"region": "eu", "prompt": "0.000002"}]},
+                    {"overrides": [{"min_prompt_tokens": 9, "utc_start": 100, "prompt": "0.000002"}]},
+                    {"input_cache_read": "0.0000001", "overrides": [{
+                        "min_prompt_tokens": 9, "prompt": "0.000002", "input_cache_read": "0.0000001"}]}):
             self.assertIsNone(tm._row_from_host({"pricing": dict(good, **bad)}), bad)
         self.assertIsNone(tm._row_from_host({"pricing": "free"}))
 
@@ -253,7 +293,7 @@ class TestHostLists(Base):
         tm._price_cache()["misses"]["openrouter:prime-intellect/intellect-4"] = time.time()
         self.assertIsNotNone(self.find("prime-intellect/intellect-4"))
 
-    def test_many_looked_up_models_make_one_note_and_a_small_share_is_quiet(self):
+    def test_many_models_on_a_host_make_one_note_that_asks_for_nothing(self):
         """One warning a model would have turned one note into a dozen."""
         for model in ("prime-intellect/intellect-4", "prime-intellect/intellect-4:free", "deepseek/deepseek-v4.1-flash-1214"):
             self.find(model)
@@ -264,10 +304,13 @@ class TestHostLists(Base):
                      "v4.1-flash-1214 (openrouter), $0.3 in and $1.2 out at peak hours",
                      "intellect-4:free (openrouter) is free", "OpenRouter's model list"):
             self.assertIn(said, notes[0][1])
-        self.assertFalse(tm.menu_notes(notes, 0, 0.001)[0]["attention"])
-        self.assertTrue(tm.menu_notes(notes, 0, 0.2)[0]["attention"])
+        self.assertFalse(tm.menu_notes(notes, 0)[0]["attention"])
         unknown = tm.report_notes({}, {"x/y (openrouter, no price table)"}, fetched={})
-        self.assertTrue(tm.menu_notes(unknown, 0, 0)[0]["attention"])
+        self.assertTrue(tm.menu_notes(unknown, 0)[0]["attention"])
+        # Free now, but not when some of these calls were made.
+        rows = tm._price_cache()["fetched"]["openrouter:prime-intellect/intellect-4:free"]["rows"]
+        rows.insert(0, dict(rows[0], **{"in": 1.0}))
+        self.assertNotIn("free (openrouter) is free", tm.report_notes({}, set(), fetched=used)[0][1])
 
 
 class TestPageRows(Base):
