@@ -489,7 +489,8 @@ def maker_name(source: str, provider: str, model: str) -> tuple:
 
     Two spellings are read as the one they stand for. A host's free route,
     the id with ":free" on the end, is the same model, so an open-weight one
-    takes its maker's rate like any other. And Nous Portal writes its ids as
+    takes its maker's rate like any other; so does the dated name a host gives
+    the same model (z-ai/glm-5.3-20260816). And Nous Portal writes its ids as
     OpenRouter does, so it shares OpenRouter's entries.
 
     Claude Code records every call as Anthropic's, even when it is pointed at
@@ -509,7 +510,8 @@ def maker_name(source: str, provider: str, model: str) -> tuple:
     got = NAMES.get((source, provider, model)) or NAMES.get(("", provider, model))
     if got is None and provider in HOST_LISTS:
         name = model[:-len(FREE_ROUTE)] if model.endswith(FREE_ROUTE) else model
-        got = NAMES.get(("", "openrouter", name))
+        got = (NAMES.get(("", "openrouter", name))
+               or NAMES.get(("", "openrouter", re.sub(r"-\d{8}$", "", name))))
     if got is None:
         return provider, model
     to, mid = got
@@ -524,14 +526,18 @@ def _behind_claude_code(model: str) -> tuple:
     does not list.
 
     Claude itself under a host's spelling (anthropic/claude-opus-5.5) is
-    Anthropic's. Another maker's own id (glm-5.3, from Z.ai's endpoint for
+    Anthropic's when its table has the model; if not, OpenRouter's own
+    spellings (~anthropic/claude-haiku-latest) are left to its list and any
+    other (Bedrock's) keeps the stand-in. Another maker's own id (glm-5.3, from Z.ai's endpoint for
     Claude Code) is that maker's, when one table alone lists it. Any other id
     with a "/" is a host's, read as OpenRouter's, whose way of writing ids it
     is. What is left stays Anthropic's, at the flagged stand-in rate."""
-    if "claude" in model.lower():
+    if re.search(r"(^|[/.])claude", model.lower()):
         name = model.rsplit("/", 1)[-1].replace(".", "-")
         table = TABLES.get(DEFAULT_PROVIDER)
-        return DEFAULT_PROVIDER, name if table is not None and table_name(table, name) else model
+        if table is not None and table_name(table, name):
+            return DEFAULT_PROVIDER, name
+        return ("openrouter" if model.startswith(("anthropic/", "~anthropic/")) else DEFAULT_PROVIDER), model
     makers = [p for p, table in TABLES.items() if table_name(table, model)]
     if len(makers) == 1:
         return makers[0], model

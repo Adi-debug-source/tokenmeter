@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.4.0, unreleased
+## 2.4.0, 2 January 2027
 
 - **Every model on OpenRouter and Nous Portal has a price.** One that no table
   and no LiteLLM entry covered was counted at $0.00 under a 'no price' warning.
@@ -13,9 +13,10 @@
   to an open-weight model whose maker has a table, as `z-ai/glm-5.3:free`, is
   priced at the maker's rate, as its paid route always was.
 - **Another maker's model called through Claude Code is priced as itself**,
-  whether from the maker (`glm-5.3`) or a host (`z-ai/glm-5.3`), when a table
-  or OpenRouter's list has it. It was charged at Claude's flagship rate, so if
-  you point Claude Code at another service your total may fall.
+  from the maker (`glm-5.3`) when a table has it, or from a host
+  (`z-ai/glm-5.3`) when a table or OpenRouter's list does. It was charged at
+  Claude's flagship rate, so if you point Claude Code at another service your
+  total may fall. Any other still is, and is flagged.
 - **Open-weight models on Nous Portal are priced at their maker's rate**, as
   OpenRouter's are.
 - Prices looked up online share one note for each list they came from. Those
