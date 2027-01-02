@@ -6,7 +6,9 @@ and its markdown source at
 https://mimo.mi.com/static/docs/price/pay-as-you-go.md, which give the same
 rows. The Open Platform's 'API Pricing' link points at
 https://mimo.mi.com/docs/price/pay-as-you-go, which is a JavaScript shell
-with no figures in it. The page prints no effective date for any rate.
+with no figures in it. The page prints no effective date for any rate. By 2
+January 2027 the markdown source had moved to
+https://mimo.mi.com/docs/en-US/price/pay-as-you-go.md, with every rate the same.
 
 **Published, not measured.** Nobody has yet compared these with a real MiMo
 bill. Please do, and open an issue either way.
@@ -88,7 +90,7 @@ from .common import money
 PROVIDER = "mimo"
 NAME = "Xiaomi MiMo"
 SOURCE = "https://mimo.mi.com/docs/en-US/price/pay-as-you-go"
-SOURCE_MD = "https://mimo.mi.com/static/docs/price/pay-as-you-go.md"
+SOURCE_MD = "https://mimo.mi.com/docs/en-US/price/pay-as-you-go.md"
 VERIFIED_ON = "2026-11-02"
 MEASURED = False
 

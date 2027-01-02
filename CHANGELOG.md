@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.1, 2 January 2027
+
+- **Xiaomi MiMo's prices are checked against its live page again.** Xiaomi
+  moved the copy Tokenmeter reads, so the daily check failed and would have
+  warned anyone using MiMo that the page could not be read. No price has
+  changed.
+
 ## 2.4.0, 2 January 2027
 
 - **Models on OpenRouter and Nous Portal have prices.** One that no table and
