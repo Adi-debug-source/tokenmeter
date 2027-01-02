@@ -4,7 +4,8 @@ Read off https://docs.x.ai/developers/pricing on 26 September 2026, twice,
 independently, and checked against each model's own page. The page is plain
 markdown, so --check-prices reads it exactly. Read again on 20 November 2026:
 the seven models it lists, web search and the priority multiple are
-unchanged, and grok-build-0.1 has left it (see RETIRED).
+unchanged, and grok-build-0.1 has left it (see RETIRED). Read again on 2
+January 2027: those seven are unchanged, and grok-5-beta is new.
 
 **Published, not measured.** Nobody has yet compared these with a real xAI
 bill. Please do, and open an issue either way.
@@ -13,7 +14,11 @@ Rules taken from the pages and modelled here:
 
   - Cached input has its own published rate per model.
   - Long context: every model is billed at its higher rate, for every token
-    in the request, once the prompt (cached tokens included) reaches 200K.
+    in the request, once the prompt (cached tokens included) reaches 200K,
+    or 256K for grok-5-beta.
+  - grok-5-beta is priced as the page charges now: "50% off list price during
+    the beta". List is $2.00 in, $0.20 cached and $6.00 out, and the page
+    gives no end date. When the beta ends, the new price is a dated row.
   - Reasoning tokens are billed as output.
   - Priority processing is 2x every rate, cache discount applied first. It is
     used when a call is recorded as fast.
@@ -25,13 +30,15 @@ public API; Grok Build offers it at "2x the price", and it is priced as
 grok-4.7 at the fast rate (names.py).
 """
 
+import re
+
 from .common import money
 
 PROVIDER = "xai"
 NAME = "xAI"
 SOURCE = "https://docs.x.ai/developers/pricing"
 SOURCE_MD = "https://docs.x.ai/developers/pricing.md"
-VERIFIED_ON = "2026-11-20"
+VERIFIED_ON = "2027-01-02"
 MEASURED = False
 
 # No cache write fee: caching is automatic and only reads are discounted.
@@ -46,15 +53,15 @@ SNAPSHOT = r"(?!)"
 # "Reaches 200k" means 200,000 or more, and the engine tests "more than". The
 # startup lookup applies it to a model the page gives long-context rates for.
 LONG_OVER = 199_999
-_LONG = {"over": LONG_OVER, "in": 2.0, "out": 2.0}
 
 
-def _row(inp, out, cached):
+def _row(inp, out, cached, over=LONG_OVER):
     return {"from": "", "in": inp, "out": out, "cache_read_mult": cached / inp,
-            "fast": (inp * 2, out * 2), "long": _LONG}
+            "fast": (inp * 2, out * 2), "long": {"over": over, "in": 2.0, "out": 2.0}}
 
 
 PRICES = {
+    "grok-5-beta":                  [_row(1.00, 3.00, 0.10, over=255_999)],
     "grok-4.7":                     [_row(2.00, 6.00, 0.50)],
     "grok-4.6":                     [_row(2.00, 6.00, 0.50)],
     "grok-4.5":                     [_row(2.00, 6.00, 0.30)],
@@ -125,6 +132,10 @@ def page_rates(fetch, tables, want=None):
             entry = rates.setdefault(mid, {})
             if "≥" in qual or ">=" in qual:
                 entry["long_in"], entry["long_out"] = money(r[2]), money(r[4])
+                entry["long_cached"] = money(r[3])
+                at = re.search(r"(\d+)k prompt tokens", qual)
+                if at:
+                    entry["long_over"] = int(at.group(1)) * 1000 - 1
             else:
                 entry.update({"in": money(r[2]), "cached": money(r[3]), "out": money(r[4])})
     unknown = sorted(m for m in set(seen) if m not in PRICES and m not in ALIASES)

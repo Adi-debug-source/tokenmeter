@@ -56,7 +56,7 @@ from pricing import TABLES
 from pricing import anthropic as _anthropic
 from pricing.names import NAMES
 
-__version__ = "2.3.1"
+__version__ = "2.4.0"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -487,6 +487,13 @@ def maker_name(source: str, provider: str, model: str) -> tuple:
     entry is skipped when its table is not registered in TABLES or does not
     list its id, so a spelling can be recorded before its table lands.
 
+    Two spellings are read as the one they stand for. A host's free route,
+    the id with ":free" on the end, is the same model, so an open-weight one
+    takes its maker's rate like any other. And Claude Code records every call
+    as Anthropic's, even when it is pointed at another service; no Claude id
+    has a "/" in it, so one that does is a host's, read as OpenRouter's, whose
+    way of writing ids it is. It was priced at Claude's flagship rate.
+
     Applied where calls are priced (iter_events() and session_totals()),
     never where they are stored: the ledger keeps the spelling as recorded,
     and a row read back from it is translated as a fresh record is, so a
@@ -495,7 +502,11 @@ def maker_name(source: str, provider: str, model: str) -> tuple:
     table = TABLES.get(provider)
     if table is not None and table_name(table, model):
         return provider, model
+    if source == claude_code.NAME and provider == DEFAULT_PROVIDER and "/" in model:
+        provider = "openrouter"
     got = NAMES.get((source, provider, model)) or NAMES.get(("", provider, model))
+    if got is None and provider in HOST_LISTS and model.endswith(FREE_ROUTE):
+        got = NAMES.get(("", provider, model[:-len(FREE_ROUTE)]))
     if got is None:
         return provider, model
     to, mid = got
@@ -537,7 +548,8 @@ def verification(provider: str) -> dict:
 #
 # The checked tables in pricing/ come first, always. For a model none of them
 # has, a run looks the price up online once, before pricing anything: the
-# provider's own pricing page where pricing/ knows how to read it, otherwise
+# provider's own pricing page where pricing/ knows how to read it, or the
+# public model list of the host that served it (HOST_LISTS), otherwise
 # LiteLLM's public price list, which covers thousands of models across every
 # major provider. What it finds is saved on this machine with its source and
 # the date, so the next run reads the file instead of the network, and it is
@@ -559,6 +571,16 @@ def verification(provider: str) -> dict:
 LITELLM_URL = ("https://raw.githubusercontent.com/BerriAI/litellm/main/"
                "model_prices_and_context_window.json")
 LITELLM_NAME = "LiteLLM's public price list"
+# Hosts that serve many makers' models and publish every price in one list, in
+# one format. The whole list is fetched, so no model's name is sent.
+HOST_LISTS = {
+    "openrouter": ("OpenRouter's model list", "https://openrouter.ai/api/v1/models"),
+    "nous": ("Nous Portal's model list", "https://inference-api.nousresearch.com/v1/models"),
+}
+FREE_ROUTE = ":free"      # how both end the id of a route that costs nothing
+# Raised when the lookup gains a source, so that a model an older version found
+# nowhere is asked about again at once.
+LOOKUP_SOURCES = 2
 PRICE_CACHE_ENV = "TOKENMETER_PRICE_CACHE"
 PRICE_CACHE = os.environ.get(PRICE_CACHE_ENV) or os.path.join(HERE, ".fetched_prices.json")
 OFFLINE_ENV = "TOKENMETER_OFFLINE"
@@ -788,6 +810,159 @@ def _from_litellm(provider: str, model: str, fetch):
     return None
 
 
+def _host_off_peak(base: dict, overrides: list):
+    """A host's prices by time of day as (peak prices, off_peak rule or None),
+    or None when they are not one discount outside one set of hours, the only
+    shape a price row can hold.
+
+    Times are UTC, written 1500 for 15:00, and an end at or before its start
+    is the next day's. base and each override map "in", "out" and "read" to a
+    price, and an override may name its days."""
+    names = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    hours = {}
+    for o, prices in overrides:
+        days = o.get("utc_days", names)
+        start, end = o.get("utc_start", 0), o.get("utc_end", 0)
+        if not (isinstance(days, list) and days and all(d in names for d in days)
+                and all(type(v) is int and 0 <= v <= 2400 and v % 100 == 0 for v in (start, end))):
+            return None
+        start, end = start // 100, end // 100 or 24
+        if end <= start and len(days) < 7:
+            return None     # past midnight on some days only: whose day is not said
+        span = range(start, end) if end > start else [*range(start, 24), *range(end)]
+        for d in days:
+            for h in span:
+                if hours.setdefault((names.index(d), h), prices) != prices:
+                    return None
+    grid = {(d, h): hours.get((d, h), base) for d in range(7) for h in range(24)}
+    kinds = []
+    for prices in grid.values():
+        if prices not in kinds:
+            kinds.append(prices)
+    if len(kinds) == 1:
+        return kinds[0], None
+    if len(kinds) > 2:
+        return None
+    low, peak = sorted(kinds, key=lambda k: k["in"])
+    if not peak["in"]:
+        return None
+    mult = low["in"] / peak["in"]
+    if any(abs(low[k] - peak[k] * mult) > 1e-6 * peak[k] for k in peak):
+        return None
+    by_day = {d: [h for h in range(24) if grid[d, h] == peak] for d in range(7)}
+    days = [d for d in by_day if by_day[d]]
+    if any(by_day[d] != by_day[days[0]] for d in days):
+        return None
+    spans = []
+    for h in by_day[days[0]]:
+        if spans and spans[-1][1] == h:
+            spans[-1][1] = h + 1
+        else:
+            spans.append([h, h + 1])
+    return peak, {"mult": mult, "peak_utc_hours": spans, "peak_weekdays": days}
+
+
+def _row_from_host(e: dict) -> dict | None:
+    """One entry of a host's model list (dollars per token, as text) as a
+    price row (per million), or None when a row cannot say what it charges.
+
+    Refused, never patched: a figure that is not a number or is negative
+    (OpenRouter's routers print -1 for 'depends'), a fee for each request, more
+    than one long-prompt tier, a tier whose cache reads rise by another
+    multiple than its input, and hours _host_off_peak() cannot hold. A tier's
+    cache writes are charged at its input multiple, as every table's are;
+    where the host raises them less, as for Gemini 3.1 Pro, that overstates.
+    A model whose prices are all nought is free, and is priced at nought."""
+    p = e.get("pricing")
+    if not isinstance(p, dict):
+        return None
+
+    def rate(d, key):
+        """Dollars per million, None when absent. Raises on anything else."""
+        if d.get(key) is None:
+            return None
+        v = d[key]
+        v = float(v) if isinstance(v, str) else v
+        if not _figure(v):
+            raise ValueError(key)
+        return round(v * 1e6, 9)
+
+    def prices(d, base=None):
+        got = {"in": rate(d, "prompt"), "out": rate(d, "completion"),
+               "read": rate(d, "input_cache_read")}
+        if base is not None:
+            got = {k: base[k] if v is None else v for k, v in got.items()}
+        if got["in"] is None or got["out"] is None:
+            raise ValueError("no price")
+        if got["read"] is None:
+            got["read"] = got["in"]
+        return got
+
+    try:
+        base = prices(p)
+        if rate(p, "request"):
+            return None
+        overrides = p.get("overrides") or []
+        tiers = [o for o in overrides if "min_prompt_tokens" in o]
+        timed = [(o, prices(o, base)) for o in overrides if "min_prompt_tokens" not in o]
+        row = {"from": ""}
+        if timed:
+            got = None if tiers else _host_off_peak(base, timed)
+            if got is None:
+                return None
+            base, off = got
+            if off:
+                row["off_peak"] = off
+        inp, out, read = base["in"], base["out"], base["read"]
+        if not inp and read:
+            return None
+        row.update({"in": inp, "out": out, "cache_read_mult": read / inp if inp else 1.0,
+                    "fast": None})
+        for key, mult in (("input_cache_write", "write_mult"), ("input_cache_write_1h", "write_1h_mult")):
+            write = rate(p, key)
+            if write is not None and inp:
+                row[mult] = write / inp
+        if tiers:
+            over, high = tiers[0]["min_prompt_tokens"], prices(tiers[0], base)
+            if len(tiers) > 1 or type(over) is not int or over < 1 or not (inp and out):
+                return None
+            long = {"over": over - 1, "in": high["in"] / inp, "out": high["out"] / out}
+            # 2%: a host rounds small figures to a few places.
+            if abs(high["read"] - read * long["in"]) > 0.02 * high["read"]:
+                return None
+            row["long"] = long
+    except (ValueError, TypeError, AttributeError, OverflowError):
+        return None
+    return row if _usable(row) else None
+
+
+@functools.lru_cache(maxsize=4)
+def _host_list(text: str) -> dict:
+    """A host's model list, by id. Raises when it is not one."""
+    found = {e["id"]: e for e in json.loads(text)["data"]
+             if isinstance(e, dict) and isinstance(e.get("id"), str)}
+    if not found:
+        raise ValueError("an empty model list")
+    return found
+
+
+def _from_host_list(provider: str, model: str, fetch):
+    """What the host that served a call charges for the model, from its own
+    public list. Raises when the list cannot be read.
+
+    A free route the list no longer has is still priced at nought: the ending
+    is the host's word for a route that costs nothing, and these come and go
+    within weeks. What the list does say about one always comes first."""
+    if provider not in HOST_LISTS:
+        return None
+    name, url = HOST_LISTS[provider]
+    e = _host_list(fetch(url)).get(model)
+    if e is None and model.endswith(FREE_ROUTE):
+        e = {"pricing": {"prompt": "0", "completion": "0"}}
+    row = _row_from_host(e) if e else None
+    return ([row], name, url) if row else None
+
+
 def _fetch_once(fetch):
     """fetch, remembering each address's text, or its failure, for the rest of
     the run: each page is downloaded at most once, and a source that cannot be
@@ -813,7 +988,8 @@ def _merge_rows(saved: list, found: list, stamp: str) -> list:
     saved one is added from today, and the page's later dated prices follow.
     Returns saved itself when nothing differs."""
     def figures(r):
-        return tuple(round(float(r.get(k) or 0), 9) for k in ("in", "out", "cache_read_mult"))
+        return (*(round(float(r.get(k) or 0), 9) for k in ("in", "out", "cache_read_mult")),
+                r.get("long"), r.get("off_peak"))
 
     merged = [r for r in saved if not r["from"] or r["from"] <= stamp]
     in_force = [r for r in found if not r["from"] or r["from"] <= stamp]
@@ -834,7 +1010,8 @@ def resolve_prices(pairs, fetch=None) -> list:
     this run, for the report to say.
 
     "Found nowhere" is recorded only when LiteLLM's list, the catch-all, was
-    read and lacks the model. When it could not be read, the model is
+    read and lacks the model, and so was the list of the host that served it.
+    When either could not be read, the model is
     recorded as failed and tried again after FAIL_RETRY_MINUTES. A saved rate
     whose weekly recheck finds nothing or fails keeps its rows and is not
     rechecked again for MISS_RETRY_HOURS.
@@ -848,6 +1025,9 @@ def resolve_prices(pairs, fetch=None) -> list:
     stamp = today.isoformat()
     now = time.time()
     done, changed = [], False
+    if cache.get("sources") != LOOKUP_SOURCES:
+        cache["misses"].clear()
+        cache["sources"] = LOOKUP_SOURCES
     for provider, model in sorted(set(pairs)):
         table = TABLES.get(provider)
         if table is not None and table_name(table, model):
@@ -860,15 +1040,17 @@ def resolve_prices(pairs, fetch=None) -> list:
         if not entry and (now - cache["misses"].get(key, 0) < MISS_RETRY_HOURS * 3600
                           or now - failed.get(key, 0) < FAIL_RETRY_MINUTES * 60):
             continue
-        found, listed = None, False
-        for source in (_from_provider_page, _from_litellm):
+        found, listed, host_down = None, False, False
+        for source in (_from_provider_page, _from_host_list, _from_litellm):
             try:
                 found = source(provider, model, pages)
             except Exception:
+                host_down = host_down or source is _from_host_list
                 continue
             listed = listed or source is _from_litellm
             if found:
                 break
+        listed = listed and not host_down
         changed = True
         if not found:
             if entry:
@@ -2682,17 +2864,24 @@ UNVERIFIED_NOTE = ("unverified: built from the published log format, not yet che
 MENU_QUIET_SHARE = 0.01
 
 
-def menu_notes(notes: list, unverified_share: float) -> list:
+LOOKED_UP_NOTE = "not checked by hand"
+
+
+def menu_notes(notes: list, unverified_share: float, looked_up_share: float = 1.0) -> list:
     """report_notes() for the menu bar, each with whether it needs attention.
 
     The menu is opened many times a day and is as tall as the screen, so it
     keeps in view only what there is something to do about: every warning but
-    one. Unverified readers behind under MENU_QUIET_SHARE of the total change
-    no figure anyone would act on, and go with the provenance.
+    two. Unverified readers, and prices looked up online, behind under
+    MENU_QUIET_SHARE of the total change no figure anyone would act on, and go
+    with the provenance. A model with no price always needs attention.
     """
+    def quiet(text):
+        return (text.endswith(UNVERIFIED_NOTE) and unverified_share < MENU_QUIET_SHARE
+                or text.endswith(LOOKED_UP_NOTE) and looked_up_share < MENU_QUIET_SHARE)
+
     return [{"level": level, "text": text,
-             "attention": level == "warn" and not (text.endswith(UNVERIFIED_NOTE)
-                                                   and unverified_share < MENU_QUIET_SHARE)}
+             "attention": level == "warn" and not quiet(text)}
             for level, text in notes]
 
 
@@ -2739,13 +2928,28 @@ def report_notes(groups, unknown, fetched=None, only=None) -> list:
         notes.append(("warn", f"{n:,} record{'' if n == 1 else 's'} in {where} "
                               f"{'was' if n == 1 else 'were'} left out: a name or a count in "
                               f"{'it' if n == 1 else 'each'} was the wrong type"))
+    looked_up = defaultdict(list)
     for (provider, model), via in sorted(fetched.items()):
-        row = fetched_row(provider, model) or {}
-        checked = row.get("_checked", "")
+        looked_up[via].append((model_label(model, provider), fetched_row(provider, model) or {}))
+    for via, found in sorted(looked_up.items()):
+        # One note for each list read, not one a model: a few tests of
+        # OpenRouter's models filled the menu with a dozen.
+        checked = min((row["_checked"] for _, row in found if row.get("_checked")), default="")
         when = dt.date.fromisoformat(checked).strftime("%d %b %Y").lstrip("0") if checked else ""
-        notes.append(("warn", f"{model_label(model, provider)} is priced at "
-                              f"${row.get('in', 0):g} in and ${row.get('out', 0):g} out per million "
-                              f"from {via}, looked up online {when}, not checked by hand"))
+        free = [name for name, row in found if not (row.get("in") or row.get("out"))]
+        paid = [(name, f"${row.get('in', 0):g} in and ${row.get('out', 0):g} out"
+                       + (" at peak hours" if row.get("off_peak") else ""))
+                for name, row in found if name not in free]
+        said = []
+        if len(paid) == 1:
+            said.append(f"{paid[0][0]} is priced at {paid[0][1]} per million")
+        elif paid:
+            said.append(f"{len(paid)} models are priced per million at: "
+                        + "; ".join(f"{name}, {rates}" for name, rates in paid))
+        if free:
+            said.append(f"{join_words(free)} {'is' if len(free) == 1 else 'are'} free")
+        notes.append(("warn", f"{'; '.join(said)}, from {via}, looked up online {when}, {LOOKED_UP_NOTE}"
+                      if free else f"{said[0]} from {via}, looked up online {when}, {LOOKED_UP_NOTE}"))
     if unknown:
         # A model looked up online and found nowhere is the same problem as one
         # with no price on file, so it is one note, which says both. A lookup
@@ -4211,8 +4415,9 @@ def summary(ledger: bool = True, plan: float = 0.0, ask: bool = False, credit: b
     windows = rolling_windows(groups, today)
     caching = caching_summary(overall)
     split = kept_and_on_disk(overall, groups)
-    unverified_share = trust_summary(groups, unknown)["unverified_share"]
-    notes = menu_notes(report_notes(groups, unknown), unverified_share)
+    trust = trust_summary(groups, unknown)
+    unverified_share = trust["unverified_share"]
+    notes = menu_notes(report_notes(groups, unknown), unverified_share, trust["price"]["looked_up"])
     if not overall["calls"] and not paths:
         # A first run: say where it looked, so $0.00 is not the whole menu.
         notes.insert(0, {"level": "info", "text": first_run_note(), "attention": True})
@@ -4530,6 +4735,10 @@ def _page_check(provider: str) -> dict | None:
         elif isinstance(value, str):
             value = printable(value)
         out[key] = value
+    # An update can add a model the page was last seen to have and the table not.
+    table = TABLES.get(provider)
+    if table is not None:
+        out["unlisted"] = [m for m in out["unlisted"] if not table_name(table, m)]
     try:
         for key in ("tried", "matched", "differs_since", "failing_since"):
             if out[key]:

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.4.0, unreleased
+
+- **Every model on OpenRouter and Nous Portal has a price.** One that no table
+  and no LiteLLM entry covered was counted at $0.00 under a 'no price' warning.
+  Its price now comes from the host's own public list, long prompts and
+  cheaper hours included, and is labelled as looked up. If you use either,
+  your total may rise. The few entries whose prices Tokenmeter cannot express,
+  such as OpenRouter's automatic routers, keep the warning.
+- **A free model is said to be free**, and no longer warned about. A free route
+  to an open-weight model whose maker has a table, as `z-ai/glm-5.3:free`, is
+  priced at the maker's rate, as its paid route always was.
+- **Another maker's model called through Claude Code is priced as itself.** An
+  id such as `deepseek/deepseek-v4.1-flash` was charged at Claude's flagship
+  rate. If you point Claude Code at OpenRouter, your total may fall.
+- Prices looked up online share one note for each list they came from, and the
+  menu asks for attention only when they are 1% of the total or more.
+- `grok-5-beta` is in xAI's table, at the half price it has during its beta.
+
 ## 2.3.1, 1 January 2027
 
 - **Grok's weekly limit is up to date.** It came only from the log the `grok`

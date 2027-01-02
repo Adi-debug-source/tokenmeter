@@ -254,6 +254,15 @@ class TestHostServedOpenWeights(NamesBase):
         self.assertEqual(tm.maker_name("opencode", "opencode", "big-pickle"),
                          ("opencode", "big-pickle"))
 
+    def test_a_free_route_and_a_host_behind_claude_code_price_at_the_makers_table(self):
+        """Guards OpenRouter's free GLM-5.3 missing the table its paid route uses, and a host's
+        model called through Claude Code being charged as Claude's flagship."""
+        self.assertEqual(tm.maker_name("hermes-agent", "openrouter", "z-ai/glm-5.3:free"), ("zai", "glm-5.3"))
+        self.assertEqual(tm.maker_name("claude-code", "anthropic", "z-ai/glm-5.3"), ("zai", "glm-5.3"))
+        self.assertEqual(tm.maker_name("claude-code", "anthropic", "some/model"), ("openrouter", "some/model"))
+        self.assertEqual(tm.maker_name("claude-code", "anthropic", "claude-new-9"), ("anthropic", "claude-new-9"))
+        self.assertEqual(tm.maker_name("import", "anthropic", "some/model"), ("anthropic", "some/model"))
+
     def test_kimi_code_bare_k3_is_moonshots_kimi_k3_for_that_harness_only(self):
         """Guards Kimi Code's bare "k3" (the model as sent, never the alias kimi-code/k3) pricing
         at Moonshot's fallback as an unrecognised id, and guards the opposite mistake: another

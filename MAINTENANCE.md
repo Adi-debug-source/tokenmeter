@@ -398,7 +398,7 @@ most once.
 | Case | What happens next |
 |---|---|
 | a saved rate | rechecked weekly |
-| a model found nowhere (LiteLLM's list was read and lacks it) | not asked about again for a day |
+| a model found nowhere (LiteLLM's list, and its host's if it has one, were read and lack it) | not asked about again for a day |
 | a lookup that could not reach its sources | tried again after ten minutes |
 | a saved rate whose recheck fails | keeps its rows and is rechecked the next day |
 
@@ -407,6 +407,19 @@ rows, with the table's `LONG_OVER` as the long-context threshold unless the
 page states one. Delete that file to forget every lookup and every daily
 check. The status line never looks anything up; it only reads what a report
 or the menu bar already saved.
+
+**Hosts' own lists.** OpenRouter and Nous Portal each publish every model they
+serve, with its prices, in one public list of the same format. `HOST_LISTS`
+names them, and another host with that format is one line there.
+
+- `_row_from_host()` turns an entry into a price row: a free model, one
+  long-prompt tier, and one discount by the hour. An entry it cannot hold is
+  refused, so the model keeps its 'no price' warning. Two Qwen models with two
+  tiers were the only text models refused for that on 2 January 2027.
+- An id ending `:free` that the list no longer has is priced at nothing: free
+  routes come and go within weeks, and the ending is the host's own word.
+- When the lookup gains a source, raise `LOOKUP_SOURCES`. That clears 'found
+  nowhere' once, so an update prices at once what it can.
 
 **Spellings.** Before the lookup, a host's or harness's spelling of a model
 is translated to its maker's table and id (`maker_name()`, from

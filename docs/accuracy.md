@@ -10,14 +10,14 @@ There are three levels of confidence, and every report says which one each figur
 
 1. **Confirmed against real usage.** Checked against the provider's published page *and* against real bills or the harness's own cost figures. Anthropic: all 31 models. 23 are read from its current page, four of them retired but still shown there; the other 8 are retired and no longer shown, kept at the last price Anthropic published. The table has been measured against Claude Code's own cost figures on ten of the 23.
 2. **Confirmed against the published page.** Read figure by figure from the provider's own pricing page, checked a second time independently, and pinned by a test; every report rereads the live page once a day, and `--check-prices` re-confirms it at any time. Not yet compared with anyone's real bill. OpenAI, Google, xAI, DeepSeek, Mistral, Moonshot, Z.ai, MiniMax, Xiaomi MiMo and Alibaba (Qwen).
-3. **Looked up online.** Any model not in the tables, priced at startup from the provider's page or LiteLLM's public list, and labelled as looked up wherever it appears. This is how every other provider is priced, and every Qwen model but the two in the table.
+3. **Looked up online.** Any model not in the tables, priced at startup from the provider's page, the model list of the host that served it (OpenRouter, Nous Portal) or LiteLLM's public list, and labelled as looked up wherever it appears. This is how every other provider is priced, and every Qwen model but the two in the table.
 
 | Provider | Models | Page checked | Against real bills |
 |---|---|---|---|
 | Anthropic | 31 (12 retired) | 22 Dec 2026 | **yes** |
 | OpenAI | 87 (43 retired) | 22 Dec 2026 | not yet |
 | Google (Gemini API) | 33 (22 retired) | 19 Dec 2026 | not yet |
-| xAI | 8 (1 retired) | 20 Nov 2026 | not yet |
+| xAI | 9 (1 retired) | 2 Jan 2027 | not yet |
 | DeepSeek | 2 | 2 Nov 2026 | not yet |
 | Mistral | 15 (4 retired) | 19 Dec 2026 | not yet |
 | Moonshot (Kimi) | 7 | 22 Dec 2026 | not yet |
@@ -32,14 +32,15 @@ Every price in a table is the one the model's maker publishes on its own site, i
 
 The same rules decide which price a call gets when someone other than the maker served or billed it:
 
-- **An open-weight model** is priced at its maker's rate, whoever served the call. OpenRouter's `moonshotai/kimi-k3` is priced as Moonshot's `kimi-k3`, and `z-ai/glm-4.7-flash` as Z.ai's `glm-4.7-flash`, which Z.ai lists as free.
+- **An open-weight model** is priced at its maker's rate, whoever served the call. OpenRouter's `moonshotai/kimi-k3` is priced as Moonshot's `kimi-k3`, and `z-ai/glm-4.7-flash` as Z.ai's `glm-4.7-flash`, which Z.ai lists as free. A host's free route to one (`z-ai/glm-5.3:free`) is the same model and takes the same rate.
 - **A model billed through a harness's own plan or credits** is priced at its maker's API rate, because the question this tool answers is what the usage would have cost at API rates.
-- **A frontier model bought per token through a host** such as OpenRouter keeps the host's price, through the online lookup, labelled as looked up. So does a model whose maker sells no per-token API (gpt-oss, Llama, Gemma, Nemotron).
+- **A frontier model bought per token through a host** such as OpenRouter keeps the host's price, through the online lookup, labelled as looked up. So does a model whose maker sells no per-token API (gpt-oss, Llama, Gemma, Nemotron). Where the host serves one of these free, it is priced at nothing and the report says it is free.
+- **A host's model called through Claude Code** is recorded there as Anthropic's. No Claude id has a `/` in it, so one that does is read as OpenRouter's, whose way of writing ids it is. Another host with the same ids may charge a little differently.
 - **Host and harness spellings** are translated to the maker's id in one place, [`pricing/names.py`](../pricing/names.py), for an exact match of the same model only. An id that cannot be mapped with certainty is priced as recorded, by its table or the lookup. A call prices the same whether it is read fresh or from the ledger.
 
 The tables model what each provider publishes and a log can support: cached input rates, cache writes by lifetime, long-context surcharges above a threshold, fast or priority tiers, dated price changes (Gemini 3.6 to 3.8 Flash rise on 1 January 2027, and each call is priced at the rate on its own day), web searches per 1,000, dated where billing started at a set time (DeepSeek's from 16:00 UTC on 31 October 2026), and DeepSeek's off-peak discount by time of day.
 
-**A model the tables do not have is looked up online at startup,** once: first on the provider's own pricing page where Tokenmeter can read it, otherwise in [LiteLLM's public price list](https://github.com/BerriAI/litellm). The result is saved locally with its source and date, rechecked weekly, and labelled in every report as looked up, not checked by hand. Each provider's pricing page is also read once a day, after a report is written, to check it still agrees with the table (see below). Only price lists and pricing pages are downloaded; no usage data, totals or model names are sent anywhere except the one case of reading an OpenAI model's own page. A lookup that cannot reach its sources is tried again ten minutes later rather than remembered as not found. `TOKENMETER_OFFLINE=1` or `--offline` switches it off, along with the exchange-rate request, and an unknown model is then priced at a flagged stand-in rate.
+**A model the tables do not have is looked up online at startup,** once: first on the provider's own pricing page where Tokenmeter can read it, or for a call OpenRouter or Nous Portal served, in that host's own [public](https://openrouter.ai/api/v1/models) [model list](https://inference-api.nousresearch.com/v1/models), otherwise in [LiteLLM's public price list](https://github.com/BerriAI/litellm). The result is saved locally with its source and date, rechecked weekly, and labelled in every report as looked up, not checked by hand. Each provider's pricing page is also read once a day, after a report is written, to check it still agrees with the table (see below). Only price lists and pricing pages are downloaded; no usage data, totals or model names are sent anywhere except the one case of reading an OpenAI model's own page. A lookup that cannot reach its sources is tried again ten minutes later rather than remembered as not found. `TOKENMETER_OFFLINE=1` or `--offline` switches it off, along with the exchange-rate request, and an unknown model is then priced at a flagged stand-in rate.
 
 ## What has been checked
 

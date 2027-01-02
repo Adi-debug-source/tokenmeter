@@ -171,6 +171,105 @@ class TestOnlineLookup(Base):
         self.assertIs(tm._merge_rows(merged, found, "2026-10-17"), merged)
 
 
+class TestHostLists(Base):
+    """A host's own public model list, on entries cut from OpenRouter's of 2 January 2027."""
+
+    LIST = slurp(os.path.join(FIXTURES, "pages", "openrouter_models_2027-01-02.json"))
+
+    def setUp(self):
+        super().setUp()
+        tm.ONLINE_LOOKUP[0] = True
+        self.lists = {tm.HOST_LISTS["openrouter"][1]: self.LIST, tm.LITELLM_URL: "{}"}
+
+    def tearDown(self):
+        tm.ONLINE_LOOKUP[0] = False
+        super().tearDown()
+
+    def fetch(self, url):
+        if url not in self.lists:
+            raise OSError("offline in tests")
+        return self.lists[url]
+
+    def find(self, model, provider="openrouter"):
+        tm.resolve_prices([(provider, model)], fetch=self.fetch)
+        return tm.fetched_row(provider, model)
+
+    def cost(self, model, when=None, **tokens):
+        return cost_of(tm.price_record(model, usage(**tokens), when=when, provider="openrouter"))
+
+    def test_a_model_only_its_host_lists_is_priced(self):
+        """OpenRouter's list was never read, so a model LiteLLM lacks cost $0.00."""
+        self.assertEqual(self.find("prime-intellect/intellect-4")["_via"], "OpenRouter's model list")
+        # A million of each: $0.10 in, $0.01 read from cache, $0.40 out.
+        self.assertAlmostEqual(self.cost("prime-intellect/intellect-4", inp=M, read=M, out=M), 0.51, places=9)
+
+    def test_a_free_route_costs_nothing_and_is_not_unknown(self):
+        """A price of nought was refused, so a free model kept a warning for good. One that has
+        left the list is free still, and a paid one that has left it is not."""
+        for model in ("prime-intellect/intellect-4:free", "gone/away:free"):
+            self.assertEqual((self.find(model)["in"], self.find(model)["out"]), (0, 0), model)
+            self.assertFalse(tm.price_record(model, usage(inp=M), provider="openrouter")["_unknown_model"])
+        self.assertIsNone(self.find("gone/away"))
+
+    def test_hours_and_long_prompts_are_priced_as_listed(self):
+        """Read flat, a dearer hour or a long prompt would be charged the lower price."""
+        self.find("deepseek/deepseek-v4.1-flash-1214")
+        self.find("minimax/minimax-m3.1-flash")
+        self.find("anthropic/claude-haiku-5.5")
+        for model, when, want in (
+                ("deepseek/deepseek-v4.1-flash-1214", dt.datetime(2026, 12, 30, 2, tzinfo=UTC), 1.50),
+                ("deepseek/deepseek-v4.1-flash-1214", dt.datetime(2026, 12, 30, 5, tzinfo=UTC), 0.75),
+                ("deepseek/deepseek-v4.1-flash-1214", dt.datetime(2026, 12, 27, 2, tzinfo=UTC), 0.75),
+                ("minimax/minimax-m3.1-flash", dt.datetime(2026, 12, 30, 14, tzinfo=UTC), 0.75),
+                ("minimax/minimax-m3.1-flash", dt.datetime(2026, 12, 30, 0, tzinfo=UTC), 0.375)):
+            self.assertAlmostEqual(self.cost(model, when, inp=M, out=M), want, places=9, msg=(model, when))
+        # $0.10 a million up to 99,999 tokens, $0.50 from 100,000.
+        self.assertAlmostEqual(self.cost("anthropic/claude-haiku-5.5", inp=99_999), 0.0099999, places=12)
+        self.assertAlmostEqual(self.cost("anthropic/claude-haiku-5.5", inp=100_000), 0.05, places=12)
+
+    def test_what_a_row_cannot_say_is_refused(self):
+        """A router's -1, two long-prompt tiers and a fee for each request."""
+        for model in ("openrouter/auto", "qwen/qwen3.7-flash", "google/lyria-4"):
+            self.assertIsNone(self.find(model), model)
+        good = {"prompt": "0.000001", "completion": "0.000002"}
+        self.assertIsNotNone(tm._row_from_host({"pricing": good}))
+        for bad in ({"prompt": "nan"}, {"prompt": None}, {"completion": "1e999"}, {"prompt": True},
+                    {"input_cache_read": "free"}, {"overrides": 7}, {"overrides": [3]},
+                    {"overrides": [{"utc_start": 130, "utc_end": 400, "prompt": "0.000002"}]},
+                    {"overrides": [{"utc_start": 100, "utc_end": 400, "prompt": "0.000002"}]},
+                    {"overrides": [{"min_prompt_tokens": "x", "prompt": "0.000002"}]}):
+            self.assertIsNone(tm._row_from_host({"pricing": dict(good, **bad)}), bad)
+        self.assertIsNone(tm._row_from_host({"pricing": "free"}))
+
+    def test_a_host_that_cannot_be_read_is_asked_again_soon(self):
+        """Unread, it was remembered for a day as having no price, which nobody had said."""
+        del self.lists[tm.HOST_LISTS["openrouter"][1]]
+        self.find("prime-intellect/intellect-4")
+        self.assertEqual(tm._price_cache()["misses"], {})
+        self.assertIn("openrouter:prime-intellect/intellect-4", tm._price_cache()["failed"])
+
+    def test_a_miss_from_before_the_host_lists_is_asked_about_again(self):
+        """An update left every model it could now price at $0.00 for a day."""
+        tm._price_cache()["misses"]["openrouter:prime-intellect/intellect-4"] = time.time()
+        self.assertIsNotNone(self.find("prime-intellect/intellect-4"))
+
+    def test_many_looked_up_models_make_one_note_and_a_small_share_is_quiet(self):
+        """One warning a model would have turned one note into a dozen."""
+        for model in ("prime-intellect/intellect-4", "prime-intellect/intellect-4:free", "deepseek/deepseek-v4.1-flash-1214"):
+            self.find(model)
+        used = {("openrouter", m.split(":", 1)[1]): e["via"] for m, e in tm._price_cache()["fetched"].items()}
+        notes = tm.report_notes({}, set(), fetched=used)
+        self.assertEqual(len(notes), 1)
+        for said in ("2 models", "intellect-4 (openrouter), $0.1 in and $0.4 out",
+                     "v4.1-flash-1214 (openrouter), $0.3 in and $1.2 out at peak hours",
+                     "intellect-4:free (openrouter) is free", "OpenRouter's model list"):
+            self.assertIn(said, notes[0][1])
+        self.assertFalse(tm.menu_notes(notes, 0, 0.001)[0]["attention"])
+        self.assertTrue(tm.menu_notes(notes, 0, 0.2)[0]["attention"])
+        unknown = tm.report_notes({}, {"x/y (openrouter, no price table)"}, fetched={})
+        self.assertTrue(tm.menu_notes(unknown, 0, 0)[0]["attention"])
+
+
 class TestPageRows(Base):
     """A provider page's figures as price rows, for a model no table has."""
 
@@ -204,10 +303,12 @@ class TestPageRows(Base):
         # exception: Google's retired 1.5 series, whose archived page printed
         # "prompts <= 128k tokens" and "> 128k", so those rows carry their own
         # 128,000 (the rule changed on 27 October 2026, when the table gained
-        # them). A row's own threshold is honoured by the engine, and allowed
-        # here only on a retired model listed below.
+        # them), and grok-5-beta, whose page says 256k where xAI's others say
+        # 200k. A row's own threshold is honoured by the engine, and allowed
+        # here only on a model listed below.
         own_line = {"google": {"gemini-1.5-pro": 128_000, "gemini-1.5-flash": 128_000,
-                               "gemini-1.5-flash-8b": 128_000}}
+                               "gemini-1.5-flash-8b": 128_000},
+                    "xai": {"grok-5-beta": 255_999}}
         for name in ("openai", "google", "xai"):
             table = tm.TABLES[name]
             with self.subTest(table=name):
@@ -216,8 +317,6 @@ class TestPageRows(Base):
                 own = {m: over for m, over in long if over != table.LONG_OVER}
                 self.assertTrue(any(over == table.LONG_OVER for _, over in long))
                 self.assertEqual(own, own_line.get(name, {}))
-                retired = getattr(table, "RETIRED", {})
-                self.assertTrue(all(m in retired for m in own), own)
 
 
 class TestLookedUpFigures(Base):
