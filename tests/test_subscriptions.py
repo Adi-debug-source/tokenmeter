@@ -812,6 +812,18 @@ class TestCredit(Subscriptions):
             self.assertNotIn("credit", got["claude-code"]["reading"])
             self.assertEqual(json.loads(slurp(tm.LIMITS_CACHE))["host:openrouter"]["reading"]["credit"]["left"], want)
 
+    def test_an_account_s_figures_saved_as_the_credit_are_dropped(self):
+        """2.4.1 could save Claude's limits as OpenRouter's, and they were shown as its own until Hermes next answered."""
+        self.asked(self.said(), "--limits")
+        kept = json.loads(slurp(tm.LIMITS_CACHE))
+        kept["host:openrouter"]["reading"] = {"plan": "Pro", "asof": self.now, "own_percent": None, "limits": [
+            {"name": "5h", "percent": 38.0, "resets_at": self.now + 3600, "span": 18000}]}
+        with open(tm.LIMITS_CACHE, "w") as f:
+            json.dump(kept, f)
+        self.assertEqual(self.found(), [])
+        (one,), asked = self.asked(self.said(), "--limits")  # at once, not in an hour
+        self.assertEqual((asked, one["limits"], one["credit"][0]["text"]), (1, [], "$7.50 of $20.00 left"))
+
     def test_what_hermes_complains_of_does_not_lose_its_answer(self):
         """Its warnings were read as strictly as its answer, and waited for: one stray byte, or a child of its own that
         kept them open, threw a good answer away. Run for real, as a stand-in cannot hold a stream open."""

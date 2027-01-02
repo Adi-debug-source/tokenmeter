@@ -4136,6 +4136,8 @@ def read_limits(ask: bool, now: float, credit: bool = True, grok: bool = True) -
         # Not "one", which is each Claude and Codex account in turn below, while
         # Hermes is still answering: its answer went to whichever that was.
         prepaid = out[OPENROUTER] = dict(saved.get(OPENROUTER) or {"reading": None, "who": "", "asked": 0.0, "weeks": []})
+        if prepaid["reading"] and not prepaid["reading"].get("credit"):
+            prepaid.update(reading=None, asked=0.0)  # an account's, as 2.4.1 could save it
         fresh = prepaid["reading"] and now - prepaid["reading"]["asof"] < 86400
         if ask and credit and ONLINE_LOOKUP[0] and not 0 <= now - prepaid["asked"] < (LIMITS_TTL if fresh else CREDIT_RETRY):
             prepaid["asked"] = now

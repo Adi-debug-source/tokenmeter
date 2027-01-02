@@ -2,11 +2,11 @@
 
 ## 2.4.2, unreleased
 
-- **OpenRouter's logo no longer vanishes.** One time it could not be reached
+- **OpenRouter's logo stays when it cannot be reached.** One failed try
   could put a Claude or Codex account's figures, or none at all, in place of
   the credit last read. With no credit read yet, it was then an hour before it
-  was asked for again; now it is five minutes, unless the key is missing or
-  refused.
+  was asked for again; now it is five minutes when the network, a proxy or
+  OpenRouter itself is down. A wrong figure saved that way is dropped.
 - **A plan's five-hour limit says when it resets, as 17:40**, in the widget
   and in `--subscriptions`. It said how long was left, which was out of date
   as soon as it was read.
