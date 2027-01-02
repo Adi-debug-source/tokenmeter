@@ -393,16 +393,25 @@ def hermes_programs() -> list:
     return [p for p in found if p and os.access(p, os.X_OK)]
 
 
-def openrouter_asked(now: float) -> dict | None:
-    """What is left on OpenRouter as Hermes Agent gives it now, or None."""
+# Hermes's words when OpenRouter could not be reached, which passes, unlike a
+# key that is missing or refused.
+_UNREACHED = re.compile(r"the fetch failed: (\w+Timeout|(Connect|Read|Write|RemoteProtocol)Error|HTTPStatusError: HTTP 5\d\d)\b")
+
+
+def openrouter_asked(now: float) -> tuple:
+    """(what is left on OpenRouter as Hermes Agent gives it now, or None;
+    whether that is only because OpenRouter could not be reached)."""
     for program in hermes_programs()[:1]:
         try:
-            return _openrouter_reading(subprocess.run(
-                [program] + HERMES_ASK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                cwd="/", timeout=ASK_SECONDS, encoding="utf-8").stdout, now)
+            said = subprocess.run(
+                [program] + HERMES_ASK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                cwd="/", timeout=ASK_SECONDS, encoding="utf-8")
+            return _openrouter_reading(said.stdout, now), bool(_UNREACHED.search(said.stderr))
+        except subprocess.TimeoutExpired:
+            return None, True
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
-    return None
+    return None, False
 
 
 def _openrouter_reading(text: str, asof: float) -> dict | None:

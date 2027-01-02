@@ -704,7 +704,7 @@ final class BeadsView: NSView {
             element.setAccessibilityRole(.staticText)
             element.setAccessibilityParent(self)
             element.setAccessibilityLabel([one.name, one.plan, one.account].filter { !$0.isEmpty }.joined(separator: " "))
-            element.setAccessibilityValue((one.limits.map { "\($0.name) \($0.percent)% used, \($0.when)" }
+            element.setAccessibilityValue((one.limits.map { "\($0.name) \($0.percent)% used" + ($0.when.isEmpty ? "" : ", resets \($0.when)") }
                 + one.credit.map { "\($0.name) \($0.text)" } + (one.waiting.isEmpty ? [] : [one.waiting])
                 + ["\(one.isPriced ? money(one.total) : "no price") at API rates \(one.followsReset ? "this week" : "in the last 7 days")"]
                 + one.notes).joined(separator: "; "))

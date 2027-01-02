@@ -4053,7 +4053,8 @@ SHARE_FLOOR = 5
 # billing month.
 PLAN_KEPT = 31 * 86400
 # How long before Hermes is asked again when it has had no credit to give for a
-# day, as with no key: it takes a second of the processor each time.
+# day, as with no key: it takes a second of the processor each time. Not when
+# OpenRouter could not be reached, which hid its logo for an hour.
 CREDIT_RETRY = 3600
 XAI_PLAN = "host:xai"  # subscription_of() a call priced by xAI
 OPENROUTER = "host:openrouter"
@@ -4136,8 +4137,16 @@ def read_limits(ask: bool, now: float, credit: bool = True, grok: bool = True) -
         answers = one["reading"] and now - one["reading"]["asof"] < 86400
         if ask and credit and ONLINE_LOOKUP[0] and not 0 <= now - one["asked"] < (LIMITS_TTL if answers else CREDIT_RETRY):
             out[OPENROUTER] = one = dict(one, asked=now)
+
+            def ask_hermes():
+                reading, unreached = limits.openrouter_asked(now)
+                if reading:
+                    one["reading"] = reading
+                elif unreached and not answers:  # as soon as if it had answered
+                    one["asked"] = now - CREDIT_RETRY + LIMITS_TTL
+
             # Beside Claude Code, so the menu waits for the slower of the two.
-            asking = threading.Thread(target=lambda: one.update(reading=limits.openrouter_asked(now) or one["reading"]))
+            asking = threading.Thread(target=ask_hermes)
             asking.start()
     for adapter in (claude_code, codex):
         if adapter.NAME not in active_adapters(every=True):
@@ -4199,15 +4208,12 @@ def _save_limits(accounts: dict) -> None:
             os.remove(new)
 
 
-def reset_text(name: str, resets_at, now: float) -> str:
-    """When a limit starts again: "2h 14m left" for one of a few hours, the
-    day and time for a longer one."""
+def reset_text(name: str, resets_at) -> str:
+    """When a limit starts again, to the nearest minute: the time for one of a
+    few hours, the day as well for a longer one."""
     if not resets_at:
         return ""
-    if name.endswith("h"):
-        minutes = max(1, math.ceil((resets_at - now) / 60))
-        return f"{minutes // 60}h {minutes % 60:02d}m left" if minutes >= 60 else f"{minutes} min left"
-    return dt.datetime.fromtimestamp(resets_at).strftime("%a %H:%M")
+    return dt.datetime.fromtimestamp(round(resets_at / 60) * 60).strftime("%H:%M" if name.endswith("h") else "%a %H:%M")
 
 
 def short_model(model: str) -> str:
@@ -4372,7 +4378,7 @@ def widget_list(slots: dict, accounts: dict, now: float, every_week: bool = Fals
             "as_of": (dt.datetime.fromtimestamp(reading["asof"]).strftime("%d %b %H:%M")
                       if reading["asof"] and now - reading["asof"] > 2 * LIMITS_TTL else ""),
             "limits": [{"name": printable(x["name"]), "percent": int(x["percent"]), "resets_at": x["resets_at"],
-                        "when": reset_text(x["name"], x["resets_at"], now)} for x in live],
+                        "when": reset_text(x["name"], x["resets_at"])} for x in live],
             "week": {"start": start, "end": week and week["end"], "total": total,
                      "per_percent": read / part if read and part and part >= SHARE_FLOOR and not shared else None,
                      "models": models, "top": top_models(models), "priced": prices != {"none"},

@@ -74,8 +74,19 @@ class TestTheWeek(Subscriptions):
         one, = self.found()
         self.assertAlmostEqual(one["week"]["total"], 2 * self.cost())
         self.assertEqual((one["name"], one["plan"]), ("Claude", "Max"))
-        self.assertEqual([(x["name"], x["percent"], x["when"][-4:]) for x in one["limits"]][0], ("5h", 38, "left"))
-        self.assertEqual(one["limits"][0]["when"], "2h 14m left")
+        self.assertEqual([(x["name"], x["percent"]) for x in one["limits"]][0], ("5h", 38))
+        self.assertRegex(one["limits"][0]["when"], r"^\d\d:\d\d$")
+
+    def test_a_reset_is_given_as_the_time_it_comes(self):
+        """The five hours said how long was left, "1h 48m left", which was out of date as soon as it was read and
+        left the time itself to be worked out. A second short of the minute is that minute, not the one before."""
+        with unittest.mock.patch.dict(os.environ, {"TZ": "UTC0"}):
+            time.tzset()
+            self.addCleanup(time.tzset)
+            # 1,800,000,000 is Friday 15 January 2027, 08:00:00 UTC.
+            for name, at, want in (("5h", 1_800_000_000, "08:00"), ("5h", 1_799_999_999.4, "08:00"),
+                                   ("5h", 1_800_034_800, "17:40"), ("Week", 1_800_000_000, "Fri 08:00"), ("5h", None, "")):
+                self.assertEqual(tm.reset_text(name, at), want)
 
     def test_one_percent_is_of_claude_codes_own_part(self):
         """Chats use the weekly limit and leave no log, so dividing by the
@@ -687,11 +698,11 @@ class TestCredit(Subscriptions):
         return dict({"provider": "openrouter", "source": "credits_api", "windows": windows,
                      "details": [f"Credits balance: {balance}", "API key usage: $12.50 total"]}, **more)
 
-    def asked(self, answer, *flags, online=True):
+    def asked(self, answer, *flags, online=True, error=""):
         """Every start of a program in a run, with what Hermes prints."""
         tm.ONLINE_LOOKUP[0] = online
         printed = answer if isinstance(answer, str) else json.dumps(answer)
-        done = unittest.mock.Mock(stdout=printed, returncode=0)
+        done = unittest.mock.Mock(stdout=printed, stderr=error, returncode=0)
         with unittest.mock.patch.object(tm, "daily_price_check"), \
                 unittest.mock.patch.object(tm, "resolve_prices", return_value=[]), \
                 unittest.mock.patch.object(limits, "hermes_programs", return_value=["/x/hermes"]), \
@@ -747,6 +758,23 @@ class TestCredit(Subscriptions):
         self.assertEqual(self.asked("", "--limits")[1], 1)
         self.now += tm.LIMITS_TTL  # a key taken away was asked for every five minutes for good
         self.assertEqual(self.asked("", "--limits")[1], 0)
+
+    def test_a_moment_without_a_network_does_not_hide_the_credit_for_an_hour(self):
+        """With nothing read yet, one ask while the Mac was offline was taken for having no key, so OpenRouter's logo
+        was gone for an hour. A key that is missing or refused still waits that long. Hermes 1.1.2's own words."""
+        says = "No account usage available for provider 'openrouter': "
+        for why, soon in (("the fetch failed: ConnectTimeout.", 1), ("the fetch failed: ConnectError.", 1),
+                          ("the fetch failed: HTTPStatusError: HTTP 503 Service Unavailable.", 1),
+                          ("the fetch failed: HTTPStatusError: HTTP 401 Unauthorized.", 0),
+                          ("no credential is configured for it.", 0)):
+            if os.path.exists(tm.LIMITS_CACHE):
+                os.remove(tm.LIMITS_CACHE)
+            self.assertEqual(self.asked("", "--limits", error=says + why), ([], 1), why)
+            self.now += tm.LIMITS_TTL - 60
+            self.assertEqual(self.asked(self.said(), "--limits")[1], 0, why)
+            self.now += 60
+            found, asked = self.asked(self.said(), "--limits")
+            self.assertEqual((len(found), asked), (soon, soon), why)
 
     def test_a_credit_switched_off_is_not_asked_for(self):
         """Hidden at the screen's edge, it was still asked for with the user's own key every five minutes. The
