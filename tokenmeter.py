@@ -4053,7 +4053,7 @@ SHARE_FLOOR = 5
 # billing month.
 PLAN_KEPT = 31 * 86400
 # How long before Hermes is asked again when it has had no credit to give for a
-# day, as with no key: it takes a second of the processor each time. Not when
+# day, as with no key: it takes a second or more of the processor each time. Not when
 # OpenRouter could not be reached, which hid its logo for an hour.
 CREDIT_RETRY = 3600
 XAI_PLAN = "host:xai"  # subscription_of() a call priced by xAI
@@ -4133,17 +4133,20 @@ def read_limits(ask: bool, now: float, credit: bool = True, grok: bool = True) -
             grok_asking = threading.Thread(target=lambda: told.append(limits.grok_asked(now)), daemon=True)
             grok_asking.start()
     if hermes_agent.NAME in active_adapters(every=True):
-        one = out[OPENROUTER] = saved.get(OPENROUTER) or {"reading": None, "who": "", "asked": 0.0, "weeks": []}
-        answers = one["reading"] and now - one["reading"]["asof"] < 86400
-        if ask and credit and ONLINE_LOOKUP[0] and not 0 <= now - one["asked"] < (LIMITS_TTL if answers else CREDIT_RETRY):
-            out[OPENROUTER] = one = dict(one, asked=now)
+        # Not "one", which is each Claude and Codex account in turn below, while
+        # Hermes is still answering: its answer went to whichever that was.
+        prepaid = out[OPENROUTER] = dict(saved.get(OPENROUTER) or {"reading": None, "who": "", "asked": 0.0, "weeks": []})
+        fresh = prepaid["reading"] and now - prepaid["reading"]["asof"] < 86400
+        if ask and credit and ONLINE_LOOKUP[0] and not 0 <= now - prepaid["asked"] < (LIMITS_TTL if fresh else CREDIT_RETRY):
+            prepaid["asked"] = now
 
             def ask_hermes():
                 reading, unreached = limits.openrouter_asked(now)
                 if reading:
-                    one["reading"] = reading
-                elif unreached and not answers:  # as soon as if it had answered
-                    one["asked"] = now - CREDIT_RETRY + LIMITS_TTL
+                    prepaid["reading"] = reading
+                elif unreached and not (fresh and now + LIMITS_TTL - prepaid["reading"]["asof"] < 86400):
+                    # As soon as if it had answered, also as that turns a day old.
+                    prepaid["asked"] = now - CREDIT_RETRY + LIMITS_TTL
 
             # Beside Claude Code, so the menu waits for the slower of the two.
             asking = threading.Thread(target=ask_hermes)
@@ -4413,7 +4416,7 @@ def print_subscriptions(found: list) -> None:
         about = " · ".join(filter(None, [one["plan"], one["home"]]))
         print(f"  {BOLD}{one['name']}{RESET}" + (f"  {DIM}{about}{RESET}" if about else ""))
         for x in one["limits"]:
-            print(f"    {x['name']:<16}{x['percent']:>4}% used   {DIM}{x['when']}{RESET}")
+            print(f"    {x['name']:<16}{x['percent']:>4}% used   {DIM}{x['when'] and 'resets ' + x['when']}{RESET}")
         for x in one["credit"]:
             print(f"    {x['name']:<20}{x['text']}")
         if one["waiting"]:

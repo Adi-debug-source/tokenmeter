@@ -80,13 +80,15 @@ class TestTheWeek(Subscriptions):
     def test_a_reset_is_given_as_the_time_it_comes(self):
         """The five hours said how long was left, "1h 48m left", which was out of date as soon as it was read and
         left the time itself to be worked out. A second short of the minute is that minute, not the one before."""
-        with unittest.mock.patch.dict(os.environ, {"TZ": "UTC0"}):
-            time.tzset()
-            self.addCleanup(time.tzset)
-            # 1,800,000,000 is Friday 15 January 2027, 08:00:00 UTC.
-            for name, at, want in (("5h", 1_800_000_000, "08:00"), ("5h", 1_799_999_999.4, "08:00"),
-                                   ("5h", 1_800_034_800, "17:40"), ("Week", 1_800_000_000, "Fri 08:00"), ("5h", None, "")):
-                self.assertEqual(tm.reset_text(name, at), want)
+        self.addCleanup(time.tzset)
+        # 1,800,000,000 is Friday 15 January 2027, 08:00:00 UTC, and 13:45 in Kathmandu.
+        for zone, name, at, want in (("UTC0", "5h", 1_800_000_000, "08:00"), ("UTC0", "5h", 1_799_999_999.4, "08:00"),
+                                     ("UTC0", "5h", 1_800_034_800, "17:40"), ("UTC0", "Week", 1_800_000_000, "Fri 08:00"),
+                                     ("UTC0", "5h", None, ""), ("Asia/Kathmandu", "5h", 1_800_000_000, "13:45"),
+                                     ("Asia/Kathmandu", "Week", 1_800_057_600, "Sat 05:45")):
+            with unittest.mock.patch.dict(os.environ, {"TZ": zone}):
+                time.tzset()
+                self.assertEqual(tm.reset_text(name, at), want, zone)
 
     def test_one_percent_is_of_claude_codes_own_part(self):
         """Chats use the weekly limit and leave no log, so dividing by the
@@ -702,11 +704,17 @@ class TestCredit(Subscriptions):
         """Every start of a program in a run, with what Hermes prints."""
         tm.ONLINE_LOOKUP[0] = online
         printed = answer if isinstance(answer, str) else json.dumps(answer)
-        done = unittest.mock.Mock(stdout=printed, stderr=error, returncode=0)
+        done = unittest.mock.Mock(stdout=printed, returncode=0)
+
+        def start(*_, stderr, **__):
+            if isinstance(error, Exception):
+                raise error
+            stderr.write(error.encode("latin-1"))
+            return done
         with unittest.mock.patch.object(tm, "daily_price_check"), \
                 unittest.mock.patch.object(tm, "resolve_prices", return_value=[]), \
                 unittest.mock.patch.object(limits, "hermes_programs", return_value=["/x/hermes"]), \
-                unittest.mock.patch.object(limits.subprocess, "run", return_value=done) as run:
+                unittest.mock.patch.object(limits.subprocess, "run", side_effect=start) as run:
             found = json.loads(cli("--summary-json", *flags))["subscriptions"]
         return found, run.call_count
 
@@ -764,17 +772,66 @@ class TestCredit(Subscriptions):
         was gone for an hour. A key that is missing or refused still waits that long. Hermes 1.1.2's own words."""
         says = "No account usage available for provider 'openrouter': "
         for why, soon in (("the fetch failed: ConnectTimeout.", 1), ("the fetch failed: ConnectError.", 1),
+                          ("the fetch failed: ProxyError.", 1), ("\xe9\nthe fetch failed: ConnectError.", 1),
+                          (limits.subprocess.TimeoutExpired("hermes", 20), 1),
                           ("the fetch failed: HTTPStatusError: HTTP 503 Service Unavailable.", 1),
                           ("the fetch failed: HTTPStatusError: HTTP 401 Unauthorized.", 0),
                           ("no credential is configured for it.", 0)):
             if os.path.exists(tm.LIMITS_CACHE):
                 os.remove(tm.LIMITS_CACHE)
-            self.assertEqual(self.asked("", "--limits", error=says + why), ([], 1), why)
+            self.assertEqual(self.asked("", "--limits", error=says + why if isinstance(why, str) else why), ([], 1), why)
             self.now += tm.LIMITS_TTL - 60
             self.assertEqual(self.asked(self.said(), "--limits")[1], 0, why)
             self.now += 60
             found, asked = self.asked(self.said(), "--limits")
             self.assertEqual((len(found), asked), (soon, soon), why)
+
+    def test_a_slow_answer_goes_to_the_credit_and_to_nothing_else(self):
+        """Hermes answers while the Claude accounts are being read, and the name its answer was kept under had by then
+        become theirs: one time out put a second Claude folder's empty reading in place of the credit, and the logo went."""
+        self.asked(self.said(), "--limits")
+        self.signed_in(answer(self.now))
+        self.write("a.jsonl", self.call("m1", 60))
+        reading, unreached = {"plan": "", "asof": self.now, "limits": [], "own_percent": None, "credit": {"left": 3.0, "cap": None}}, True
+        for said, want in (((None, unreached), 7.5), ((None, False), 7.5), ((reading, False), 3.0)):
+            self.now += tm.LIMITS_TTL
+            reached, real = threading.Event(), limits.claude_saved
+
+            def claude(home):
+                reached.set()
+                return real(home)
+
+            def hermes(now):
+                self.assertTrue(reached.wait(10))
+                return said
+            tm.ONLINE_LOOKUP[0] = True
+            with unittest.mock.patch.object(limits, "claude_saved", claude), unittest.mock.patch.object(limits, "claude_asked", return_value=None), \
+                    unittest.mock.patch.object(limits, "openrouter_asked", hermes):
+                got = tm.read_limits(True, self.now)
+            self.assertEqual(got["host:openrouter"]["reading"]["credit"]["left"], want)
+            self.assertNotIn("credit", got["claude-code"]["reading"])
+            self.assertEqual(json.loads(slurp(tm.LIMITS_CACHE))["host:openrouter"]["reading"]["credit"]["left"], want)
+
+    def test_what_hermes_complains_of_does_not_lose_its_answer(self):
+        """Its warnings were read as strictly as its answer, and waited for: one stray byte, or a child of its own that
+        kept them open, threw a good answer away. Run for real, as a stand-in cannot hold a stream open."""
+        hermes = os.path.join(self.tmp, "hermes.sh")
+        with open(hermes, "w") as f:
+            f.write("#!/bin/sh\nprintf '\\351 warning\\n' >&2\nsleep 5 >/dev/null &\ncat <<'X'\n" + json.dumps(self.said()) + "\nX\n")
+        os.chmod(hermes, 0o700)
+        with unittest.mock.patch.object(limits, "hermes_programs", return_value=[hermes]), \
+                unittest.mock.patch.object(limits, "ASK_SECONDS", 2):
+            reading, unreached = limits.openrouter_asked(self.now)
+        self.assertEqual((reading and reading["credit"]["left"], unreached), (7.5, False))
+
+    def test_a_reading_turning_a_day_old_offline_is_still_asked_for(self):
+        """An ask just short of a day after the last answer set the next an hour on, network or none."""
+        self.asked(self.said(), "--limits")
+        self.now += 86400 - 120
+        down = "the fetch failed: ConnectError."
+        self.assertEqual(self.asked("", "--limits", error=down)[1], 1)
+        self.now += tm.LIMITS_TTL
+        self.assertEqual(self.asked(self.said(), "--limits")[1], 1)
 
     def test_a_credit_switched_off_is_not_asked_for(self):
         """Hidden at the screen's edge, it was still asked for with the user's own key every five minutes. The

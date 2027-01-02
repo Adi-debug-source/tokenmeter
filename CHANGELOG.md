@@ -2,11 +2,14 @@
 
 ## 2.4.2, unreleased
 
+- **OpenRouter's logo no longer vanishes.** One time it could not be reached
+  could put a Claude or Codex account's figures, or none at all, in place of
+  the credit last read. With no credit read yet, it was then an hour before it
+  was asked for again; now it is five minutes, unless the key is missing or
+  refused.
 - **A plan's five-hour limit says when it resets, as 17:40**, in the widget
   and in `--subscriptions`. It said how long was left, which was out of date
   as soon as it was read.
-- **OpenRouter's logo comes back within minutes of the network.** With no
-  credit read yet, one ask while the Mac was offline hid it for an hour.
 
 ## 2.4.1, 2 January 2027
 

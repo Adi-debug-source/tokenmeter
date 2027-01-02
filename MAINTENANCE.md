@@ -702,7 +702,8 @@ again when they move; `docs/github/about.md` has the commands.
    TZ=Europe/London swift docs/screenshots/beads_shot.swift "$DEMO" docs/screenshots/beads.png
    ```
 
-   The README's was taken on 31 December 2026.
+   The README's was taken on 31 December 2026. Its five-hour time was drawn
+   in on 2 January 2027, in the card's own font, when 2.4.2 changed that row.
 
 ## Rebuilding the menu bar app
 
