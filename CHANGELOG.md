@@ -2,8 +2,8 @@
 
 ## 2.4.0, 2 January 2027
 
-- **Every model on OpenRouter and Nous Portal has a price.** One that no table
-  and no LiteLLM entry covered was counted at $0.00 under a 'no price' warning.
+- **Models on OpenRouter and Nous Portal have prices.** One that no table and
+  no LiteLLM entry covered was counted at $0.00 under a 'no price' warning.
   Its price now comes from the host's own public list, long prompts and
   cheaper hours included, and is labelled as looked up. If you use either,
   your total may rise. OpenRouter's automatic routers, which have no price of
