@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.2, unreleased
 
 - **A plan's five-hour limit says when it resets, as 17:40**, in the widget
   and in `--subscriptions`. It said how long was left, which was out of date
